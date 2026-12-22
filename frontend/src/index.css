@@ -23,6 +23,10 @@ body {
   overflow: hidden;
 }
 
+:lang(te), :lang(te) .font-display {
+  font-family: "Nirmala UI", "Noto Sans Telugu", system-ui, sans-serif;
+}
+
 @media (hover: hover) and (pointer: fine) {
   body.qp-cursor, body.qp-cursor * { cursor: none !important; }
 }

@@ -5,11 +5,13 @@ import { useStore } from "../store/useStore";
 import { SOCIAL, SUPPORT_SEEN_KEY, safeStorage } from "../config/social";
 import { prefersReducedMotion, weakGpu } from "../lib/format";
 import { Magnetic } from "./Magnetic";
+import { useT } from "../lib/i18n";
 
 const IntroScene = lazy(() => import("../scenes/IntroScene"));
 
 /** Cinematic intro: 3D starfield, the logo assembles itself, "Launch Desk" warps into the dashboard. */
 export function Intro() {
+  const t = useT();
   const set = useStore((s) => s.set);
   const warp = useRef(0);
   const root = useRef<HTMLDivElement>(null);
@@ -86,14 +88,14 @@ export function Intro() {
           BY {SOCIAL.creator.toUpperCase()} · {SOCIAL.brand}
         </p>
         <p className="qp-sub mt-2 max-w-md text-center text-xs text-slate-500">
-          Seven AI agents hunting liquidity sweeps on XAUUSD &amp; BTCUSD. Paper trading by default.
+          {t("Seven AI agents hunting liquidity sweeps on XAUUSD & BTCUSD. Paper trading by default.")}
         </p>
         <div className="qp-cta mt-10">
           <Magnetic onClick={launch} cursor="Launch" className="btn-primary rounded-2xl px-9 py-4 text-base tracking-wider" data-testid="launch">
-            Launch Desk →
+            {t("Launch Desk →")}
           </Magnetic>
         </div>
-        <button onClick={launch} className="qp-cta mt-4 text-[11px] uppercase tracking-widest text-slate-500 hover:text-slate-300">press enter</button>
+        <button onClick={launch} className="qp-cta mt-4 text-[11px] uppercase tracking-widest text-slate-500 hover:text-slate-300">{t("press enter")}</button>
       </div>
       <AnimatePresence>
         {leaving && (
@@ -102,7 +104,7 @@ export function Intro() {
         )}
       </AnimatePresence>
       <div className="absolute inset-x-0 bottom-3 text-center text-[11px] text-amber-200/70">
-        Educational use only. Not financial advice. Trading involves risk of loss.
+        {t("Educational use only. Not financial advice. Trading involves risk of loss.")}
       </div>
     </div>
   );

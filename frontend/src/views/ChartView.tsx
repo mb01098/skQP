@@ -6,6 +6,7 @@ import { Glass } from "../components/Glass";
 import { SweepVisualizer } from "../components/SweepVisualizer";
 import type { Instrument } from "../lib/types";
 import { px } from "../lib/format";
+import { useT } from "../lib/i18n";
 
 export function InstrumentTabs() {
   const instrument = useStore((s) => s.instrument);
@@ -113,6 +114,7 @@ function LiveChart() {
 }
 
 export function ChartView() {
+  const t = useT();
   const cycle = useStore((s) => s.lastCycle[s.instrument]);
   const candles = useStore((s) => s.candles[s.instrument]);
   const dataSource = useStore((s) => s.dataSource);
@@ -121,7 +123,7 @@ export function ChartView() {
       <Glass className="flex min-h-[360px] flex-[1.15] flex-col p-3" glow="none">
         <div className="mb-2 flex items-center gap-3">
           <InstrumentTabs />
-          <div className="text-xs text-slate-400">5M · {dataSource === "mt5" ? "MT5 live data" : "synthetic replay with planted sweeps"} · dotted lines are mapped liquidity pools</div>
+          <div className="text-xs text-slate-400">5M · {t(dataSource === "mt5" ? "MT5 live data" : "synthetic replay with planted sweeps")} · {t("dotted lines are mapped liquidity pools")}</div>
         </div>
         <div className="min-h-0 flex-1"><LiveChart /></div>
       </Glass>

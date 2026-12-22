@@ -4,6 +4,7 @@ import { Magnetic } from "./Magnetic";
 import { SOCIAL, openSocial } from "../config/social";
 import { useStore } from "../store/useStore";
 import { post } from "../lib/api";
+import { useT } from "../lib/i18n";
 
 const MODE_STYLE: Record<string, string> = {
   DEMO: "border-cyan-neon/50 text-cyan-200 bg-cyan-500/10",
@@ -24,6 +25,7 @@ export function ModePill() {
 
 /** Session badge with a day/night arc: the sun travels across the UTC day. */
 export function SessionBadge() {
+  const t = useT();
   const s = useStore((st) => st.session);
   if (!s) return <div className="skeleton h-9 w-40 rounded-xl" />;
   const p = s.day_progress;
@@ -40,7 +42,7 @@ export function SessionBadge() {
         <line x1="2" x2="42" y1="22.5" y2="22.5" stroke="rgba(255,255,255,.2)" />
       </svg>
       <div className="leading-tight">
-        <div className="text-[11px] font-semibold" style={{ color }}>{s.session.replace("_", " ")}</div>
+        <div className="text-[11px] font-semibold" style={{ color }}>{t(s.session.replace("_", " "))}</div>
         <div className="num text-[10px] text-slate-400">{s.utc} UTC · {s.ist} IST</div>
       </div>
     </div>
@@ -72,6 +74,8 @@ export function SocialPills({ small = false }: { small?: boolean }) {
 
 export function TopBar() {
   const { beginner, sound, toggle, set, wsConnected, dataSource } = useStore();
+  const { language, setLanguage } = useStore();
+  const t = useT();
   const runScenario = async () => {
     const r = await post<{ ok: boolean; message?: string; instrument?: string }>("/api/demo/scenario", {});
     if (!r.ok) useStore.getState().pushToast({ level: "warning", title: "Scenario", message: r.message ?? "Unavailable" });
@@ -82,7 +86,7 @@ export function TopBar() {
       <Wordmark compact />
       <div className="ml-2 hidden items-center gap-2 md:flex">
         <ModePill />
-        <span title={wsConnected ? "Live stream connected" : "Reconnecting"} className={`h-2 w-2 rounded-full ${wsConnected ? "bg-profit shadow-profit" : "bg-warn animate-pulse"}`} />
+        <span title={t(wsConnected ? "Live stream connected" : "Reconnecting")} className={`h-2 w-2 rounded-full ${wsConnected ? "bg-profit shadow-profit" : "bg-warn animate-pulse"}`} />
       </div>
       <div className="mx-auto hidden lg:block"><SessionBadge /></div>
       <div className="ml-auto flex items-center gap-2">
@@ -95,16 +99,28 @@ export function TopBar() {
           onClick={runScenario}
           className="btn-primary px-3 py-1.5 text-xs"
         >
-          ▶ Run Demo Scenario
+          ▶ {t("Run Demo Scenario")}
         </motion.button>
         <div className="hidden xl:block"><SocialPills small /></div>
         <button onClick={() => toggle("beginner")} data-cursor="Toggle" className="btn-ghost px-2.5 py-1.5 text-xs">
-          <span className={beginner ? "text-cyan-200" : "text-slate-500"}>Beginner</span>
+          <span className={beginner ? "text-cyan-200" : "text-slate-500"}>{t("Beginner")}</span>
           <span className="text-slate-600">/</span>
-          <span className={!beginner ? "text-violet-200" : "text-slate-500"}>Pro</span>
+          <span className={!beginner ? "text-violet-200" : "text-slate-500"}>{t("Pro")}</span>
         </button>
-        <button onClick={() => toggle("sound")} data-cursor={sound ? "Mute" : "Sound"} aria-label="Toggle sound" className="btn-ghost px-2.5 py-1.5 text-xs">
+        <button onClick={() => toggle("sound")} data-cursor={t(sound ? "Mute" : "Sound")} aria-label={t("Toggle sound")} className="btn-ghost px-2.5 py-1.5 text-xs">
           {sound ? "🔊" : "🔇"}
+        </button>
+        <button
+          role="switch"
+          aria-checked={language === "te"}
+          aria-label={t(language === "te" ? "Switch language to English" : "Switch language to Telugu")}
+          title={t("Language")}
+          onClick={() => setLanguage(language === "te" ? "en" : "te")}
+          className="btn-ghost flex items-center gap-1.5 px-2.5 py-1.5 text-xs"
+        >
+          <span className={language === "en" ? "text-cyan-200" : "text-slate-500"}>EN</span>
+          <span className="text-slate-600">/</span>
+          <span className={language === "te" ? "text-cyan-200" : "text-slate-500"}>తెలుగు</span>
         </button>
         <button onClick={() => set({ paletteOpen: true })} data-cursor="Search" className="btn-ghost hidden px-2.5 py-1.5 font-mono text-[11px] md:inline-flex">
           Ctrl K

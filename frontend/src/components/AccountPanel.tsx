@@ -5,6 +5,7 @@ import { Glass } from "./Glass";
 import { CountUp, DrawdownGauge, EquityCurve } from "./Metrics";
 import { KillSwitch } from "./KillSwitch";
 import { usd } from "../lib/format";
+import { useT } from "../lib/i18n";
 
 /**
  * AEGIS shield: a layered 3D (CSS perspective) hex shield that glows emerald when all
@@ -40,6 +41,7 @@ function Shield({ state }: { state: "ok" | "veto" | "breach" | "killed" }) {
 }
 
 export function AccountPanel() {
+  const t = useT();
   const { kpis, equity, agents, beginner, execution, mt5 } = useStore();
   const [vetoFlash, setVetoFlash] = useState(false);
   const vetoAt = agents.Guardian.vetoAt;
@@ -68,12 +70,12 @@ export function AccountPanel() {
         <div className="flex items-start gap-4">
           <Shield state={shieldState} />
           <div className="min-w-0 flex-1">
-            <div className="label">{acct ? `MT5 · ${acct.login}` : "Paper account"} · AEGIS {shieldState === "ok" ? "armed" : shieldState.toUpperCase()}</div>
+            <div className="label">{acct ? `MT5 · ${acct.login}` : t("Paper account")} · AEGIS {t(shieldState === "ok" ? "armed" : shieldState.toUpperCase())}</div>
             <div className="mt-1 font-display text-[28px] font-bold leading-none text-white">
               <CountUp value={kpis.equity} format={(v) => usd(v)} />
             </div>
             <div className={`mt-1.5 text-sm font-semibold ${pnlColor}`}>
-              <CountUp value={kpis.today_pnl} format={(v) => `${v >= 0 ? "+" : ""}${usd(v)}`} /> today
+              <CountUp value={kpis.today_pnl} format={(v) => `${v >= 0 ? "+" : ""}${usd(v)}`} /> {t("today")}
               <span className="ml-1.5 text-xs opacity-80">({kpis.today_pnl_pct >= 0 ? "+" : ""}{kpis.today_pnl_pct.toFixed(2)}%)</span>
             </div>
           </div>
@@ -85,20 +87,20 @@ export function AccountPanel() {
             { k: "Balance", v: usd(kpis.balance, 0), sub: execution === "mt5" ? "MT5" : "paper" },
           ].map((x) => (
             <div key={x.k} className="rounded-xl border border-white/[0.06] bg-black/20 px-2.5 py-2">
-              <div className="text-[10px] uppercase tracking-wider text-slate-500">{x.k}</div>
+              <div className="text-[10px] uppercase tracking-wider text-slate-500">{t(x.k)}</div>
               <div className="num text-sm font-semibold text-slate-100">{x.v}</div>
-              {!beginner && <div className="text-[10px] text-slate-500">{x.sub}</div>}
+              {!beginner && <div className="text-[10px] text-slate-500">{x.sub.endsWith(" trades") ? `${x.sub.replace(" trades", "")} ${t("trades")}` : t(x.sub)}</div>}
             </div>
           ))}
         </div>
       </Glass>
 
-      <Glass className="px-4 pb-3 pt-3" title="Equity curve">
+      <Glass className="px-4 pb-3 pt-3" title={t("Equity curve")}>
         <div className="mt-2"><EquityCurve points={equity.slice(-400)} color="auto" height={78} /></div>
       </Glass>
 
       <div className="grid grid-cols-[128px_1fr] gap-3">
-        <Glass className="p-3" title="Daily drawdown">
+        <Glass className="p-3" title={t("Daily drawdown")}>
           <div className="mt-2"><DrawdownGauge value={kpis.drawdown_pct} limit={kpis.dd_limit_pct} /></div>
         </Glass>
         <Glass glow="loss" className="p-3"><KillSwitch /></Glass>

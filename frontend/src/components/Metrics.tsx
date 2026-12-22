@@ -1,5 +1,6 @@
 import { animate, motion, useReducedMotion } from "framer-motion";
 import { useEffect, useMemo, useRef, useState } from "react";
+import { useT } from "../lib/i18n";
 
 /** Spring count-up number. */
 export function CountUp({ value, format, className = "" }: { value: number; format: (v: number) => string; className?: string }) {
@@ -66,6 +67,7 @@ export function EquityCurve({ points, height = 90, color = "#22d3ee", markers }:
 
 /** Drawdown gauge with a spring needle (0 → kill limit). */
 export function DrawdownGauge({ value, limit }: { value: number; limit: number }) {
+  const t = useT();
   const frac = Math.min(1, value / (limit || 1));
   const angle = -90 + frac * 180;
   const color = frac < 0.5 ? "#10b981" : frac < 0.8 ? "#f59e0b" : "#f43f5e";
@@ -86,7 +88,7 @@ export function DrawdownGauge({ value, limit }: { value: number; limit: number }
         </motion.g>
         <circle cx="60" cy="62" r="5" fill="#0a0c1c" stroke={color} strokeWidth="2" />
       </svg>
-      <div className="-mt-1 num text-xs text-slate-300">{value.toFixed(2)}% <span className="text-slate-500">/ {limit}% kill</span></div>
+      <div className="-mt-1 num text-xs text-slate-300">{value.toFixed(2)}% <span className="text-slate-500">/ {limit}% {t("kill")}</span></div>
     </div>
   );
 }

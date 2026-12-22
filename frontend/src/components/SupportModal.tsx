@@ -3,9 +3,11 @@ import { useState } from "react";
 import { useStore } from "../store/useStore";
 import { LogoMark } from "./Logo";
 import { SOCIAL, SUPPORT_SEEN_KEY, openSocial, safeStorage } from "../config/social";
+import { useT } from "../lib/i18n";
 
 /** "Support the creator" modal: optional, never gates features, never verifies follows. */
 export function SupportModal() {
+  const t = useT();
   const open = useStore((s) => s.supportOpen);
   const set = useStore((s) => s.set);
   const [thanks, setThanks] = useState(false);
@@ -29,10 +31,10 @@ export function SupportModal() {
             transition={{ type: "spring", stiffness: 260, damping: 22 }}
             className="glass-strong w-[440px] max-w-[calc(100vw-32px)] p-7 text-center">
             <div className="mx-auto mb-3 w-fit"><LogoMark size={56} /></div>
-            <h2 className="font-display text-2xl font-bold text-white">Support the creator</h2>
+            <h2 className="font-display text-2xl font-bold text-white">{t("Support the creator")}</h2>
             <p className="mt-2 text-sm text-slate-300">
-              QUANT PILOT is built by {SOCIAL.creator}. If you find it useful, a subscribe or follow helps more tools like this get made.
-              Everything in the app stays free and unlocked either way.
+              {t("QUANT PILOT is built by")} {SOCIAL.creator}. {t("If you find it useful, a subscribe or follow helps more tools like this get made.")}
+              {" "}{t("Everything in the app stays free and unlocked either way.")}
             </p>
             <div className="mt-5 flex flex-col gap-2.5">
               <button onClick={() => click("youtube")} data-cursor="Subscribe"
@@ -47,12 +49,12 @@ export function SupportModal() {
             <AnimatePresence>
               {thanks && (
                 <motion.p initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mt-4 text-sm font-medium text-emerald-300">
-                  Thanks! Tap Subscribe / Follow in the tab that opened.
+                  {t("Thanks! Tap Subscribe / Follow in the tab that opened.")}
                 </motion.p>
               )}
             </AnimatePresence>
             <button onClick={close} className="mt-4 text-xs text-slate-400 underline-offset-4 hover:text-slate-200 hover:underline">
-              {thanks ? "Continue to the desk" : "Skip for now"}
+              {t(thanks ? "Continue to the desk" : "Skip for now")}
             </button>
           </motion.div>
         </motion.div>

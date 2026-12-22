@@ -5,6 +5,7 @@ import { api, post } from "../lib/api";
 import { dateTime, usd } from "../lib/format";
 import { useStore } from "../store/useStore";
 import { AGENTS, type JournalRow } from "../lib/types";
+import { useT } from "../lib/i18n";
 
 interface Review { day: string; ts: number; text: string }
 interface Trade { id: string; instrument: string; direction: string; pnl: number; closed_at: number; reason: string; venue: string }
@@ -14,6 +15,7 @@ const TONE: Record<string, string> = {
 };
 
 export function JournalView() {
+  const translate = useT();
   const [rows, setRows] = useState<JournalRow[]>([]);
   const [trades, setTrades] = useState<Trade[]>([]);
   const [reviews, setReviews] = useState<Review[]>([]);
@@ -42,23 +44,23 @@ export function JournalView() {
 
   return (
     <div className="grid h-full gap-3 overflow-hidden xl:grid-cols-[1.6fr_1fr]">
-      <Glass className="flex min-h-0 flex-col p-4" title="Decision timeline" right={
+      <Glass className="flex min-h-0 flex-col p-4" title={translate("Decision timeline")} right={
         <div className="flex gap-1">
           {["all", "taken", "vetoed", "skipped"].map((f) => (
-            <button key={f} onClick={() => setFilter(f)} className={`rounded-md px-2.5 py-1 text-[11px] capitalize ${filter === f ? "bg-cyan-500/15 text-white" : "text-slate-400 hover:text-slate-200"}`}>{f}</button>
+            <button key={f} onClick={() => setFilter(f)} className={`rounded-md px-2.5 py-1 text-[11px] capitalize ${filter === f ? "bg-cyan-500/15 text-white" : "text-slate-400 hover:text-slate-200"}`}>{translate(f)}</button>
           ))}
         </div>}>
         <div className="relative mt-3 min-h-0 flex-1 overflow-y-auto pl-6 pr-1">
           <div className="absolute bottom-0 left-[11px] top-0 w-px bg-gradient-to-b from-cyan-neon/50 via-violet-neon/30 to-transparent" />
           {loading && [0, 1, 2, 3].map((i) => <div key={i} className="skeleton mb-3 h-14 rounded-xl" />)}
-          {!loading && !rows.length && <p className="py-10 text-center text-sm text-slate-500">No decisions yet. Every taken, vetoed and skipped setup is journaled here with its full agent trace.</p>}
+          {!loading && !rows.length && <p className="py-10 text-center text-sm text-slate-500">{translate("No decisions yet. Every taken, vetoed and skipped setup is journaled here with its full agent trace.")}</p>}
           {rows.map((r) => (
             <div key={r.id} className="relative mb-2.5">
               <span className={`absolute -left-[19px] top-3.5 h-2.5 w-2.5 rounded-full border-2 ${TONE[r.outcome] ?? "bg-slate-500"}`} />
               <button onClick={() => setOpen(open === r.id ? null : r.id)} data-cursor={open === r.id ? "Collapse" : "Expand trace"}
                 className="w-full rounded-xl border border-white/[0.06] bg-black/20 p-3 text-left hover:bg-white/[0.04]">
                 <div className="flex items-center gap-2 text-[12px]">
-                  <span className="font-display font-semibold uppercase tracking-wider text-white">{r.outcome}</span>
+                  <span className="font-display font-semibold uppercase tracking-wider text-white">{translate(r.outcome)}</span>
                   <span className="text-slate-300">{r.instrument}</span>
                   <span className="num ml-auto text-slate-500">{dateTime(r.ts)}</span>
                 </div>
@@ -73,7 +75,7 @@ export function JournalView() {
                           <div className="flex items-center gap-2">
                             <span className="h-2 w-2 rounded-full" style={{ background: AGENTS.find((a) => a.name === t.agent)?.color }} />
                             <b className="text-white">{t.agent}</b>
-                            <span className="uppercase text-slate-500">{t.status}</span>
+                            <span className="uppercase text-slate-500">{translate(t.status)}</span>
                             <span className="num ml-auto text-slate-500">{t.latency_ms} ms</span>
                           </div>
                           <div className="mt-1 text-slate-300">{t.summary}</div>
@@ -95,10 +97,10 @@ export function JournalView() {
         </div>
       </Glass>
       <div className="flex min-h-0 flex-col gap-3">
-        <Glass className="p-4" title="AI daily review" glow="violet" right={
+        <Glass className="p-4" title={translate("AI daily review")} glow="violet" right={
           <button onClick={genReview} disabled={reviewing} className="btn-ghost px-3 py-1 text-xs">{reviewing ? "Writing…" : "Generate now"}</button>}>
           <div className="mt-3 max-h-[300px] space-y-3 overflow-y-auto">
-            {!reviews.length && <p className="text-sm text-slate-500">The Chronicler writes a review at the end of each trading day. Click "Generate now" for today's.</p>}
+            {!reviews.length && <p className="text-sm text-slate-500">{translate("The Chronicler writes a review at the end of each trading day. Click \"Generate now\" for today's.")}</p>}
             {reviews.map((r) => (
               <div key={r.day} className="rounded-xl border border-violet-neon/20 bg-violet-500/[0.06] p-3">
                 <div className="label text-violet-300">{r.day}</div>
@@ -107,9 +109,9 @@ export function JournalView() {
             ))}
           </div>
         </Glass>
-        <Glass className="flex min-h-0 flex-1 flex-col p-4" title="Closed trades">
+        <Glass className="flex min-h-0 flex-1 flex-col p-4" title={translate("Closed trades")}>
           <div className="mt-2 min-h-0 flex-1 overflow-y-auto">
-            {!trades.length && <p className="py-4 text-sm text-slate-500">No closed trades yet.</p>}
+            {!trades.length && <p className="py-4 text-sm text-slate-500">{translate("No closed trades yet.")}</p>}
             {trades.map((t) => (
               <div key={t.id} className="num flex items-center justify-between border-b border-white/[0.04] py-1.5 text-[11.5px]">
                 <span className="text-slate-300">{t.instrument} {t.direction}</span>

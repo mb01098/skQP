@@ -2,6 +2,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { useStore } from "../store/useStore";
 import { safeStorage } from "../config/social";
+import { useT } from "../lib/i18n";
 
 const STEPS = [
   { sel: "[data-tour=constellation]", title: "Seven AI agents", body: "Every 5-minute close, data flows Scout → Cartographer → Hunter → Analyst → Guardian → Executioner → Chronicler. Click any orb to inspect its reasoning." },
@@ -13,6 +14,7 @@ const STEPS = [
 
 /** 5-step spotlight tour shown on first launch. */
 export function Onboarding() {
+  const t = useT();
   const open = useStore((s) => s.tourOpen);
   const set = useStore((s) => s.set);
   const [i, setI] = useState(0);
@@ -63,15 +65,15 @@ export function Onboarding() {
       <AnimatePresence mode="wait">
         <motion.div key={i} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
           style={{ top: cardTop, left: cardLeft }} className="glass-strong absolute w-[340px] p-5">
-          <div className="label">Step {i + 1} / {STEPS.length}</div>
-          <div className="mt-1 font-display text-lg font-semibold text-white">{STEPS[i].title}</div>
-          <p className="mt-1.5 text-sm leading-relaxed text-slate-300">{STEPS[i].body}</p>
+          <div className="label">{t("Step")} {i + 1} / {STEPS.length}</div>
+          <div className="mt-1 font-display text-lg font-semibold text-white">{t(STEPS[i].title)}</div>
+          <p className="mt-1.5 text-sm leading-relaxed text-slate-300">{t(STEPS[i].body)}</p>
           <div className="mt-4 flex items-center justify-between">
-            <button onClick={finish} className="text-xs text-slate-400 hover:text-slate-200">Skip tour</button>
+            <button onClick={finish} className="text-xs text-slate-400 hover:text-slate-200">{t("Skip tour")}</button>
             <div className="flex gap-2">
-              {i > 0 && <button onClick={() => setI(i - 1)} className="btn-ghost px-3 py-1.5 text-xs">Back</button>}
+              {i > 0 && <button onClick={() => setI(i - 1)} className="btn-ghost px-3 py-1.5 text-xs">{t("Back")}</button>}
               <button onClick={() => (i === STEPS.length - 1 ? finish() : setI(i + 1))} className="btn-primary px-3 py-1.5 text-xs">
-                {i === STEPS.length - 1 ? "Start trading (paper)" : "Next"}
+                {t(i === STEPS.length - 1 ? "Start trading (paper)" : "Next")}
               </button>
             </div>
           </div>

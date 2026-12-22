@@ -18,6 +18,7 @@ import { WhyThisTrade } from "./components/WhyThisTrade";
 import { ConstellationView } from "./views/ConstellationView";
 import { ErrorBoundary } from "./components/ErrorBoundary";
 import type { ViewId } from "./lib/types";
+import { useT } from "./lib/i18n";
 
 const ChartView = lazy(() => import("./views/ChartView").then((m) => ({ default: m.ChartView })));
 const SignalsView = lazy(() => import("./views/SignalsView").then((m) => ({ default: m.SignalsView })));
@@ -30,6 +31,7 @@ function Banner() {
   const dataSource = useStore((s) => s.dataSource);
   const analyst = useStore((s) => s.analystMode);
   const wsConnected = useStore((s) => s.wsConnected);
+  const t = useT();
   const text = !wsConnected
     ? "Connecting to the QUANT PILOT backend…"
     : banner ?? (dataSource === "demo" ? `DEMO MODE · synthetic XAUUSD/BTCUSD replay with planted sweeps · paper trading${analyst === "mock" ? " · Analyst: rule-based (add ANTHROPIC_API_KEY for Claude)" : " · Analyst: Claude"}` : null);
@@ -37,7 +39,7 @@ function Banner() {
   return (
     <div className={`flex h-7 items-center justify-center gap-2 border-b text-[11.5px] ${banner || !wsConnected ? "border-warn/30 bg-warn/10 text-amber-100" : "border-cyan-neon/15 bg-cyan-500/[0.06] text-cyan-100/90"}`}>
       <span className={`h-1.5 w-1.5 rounded-full ${banner || !wsConnected ? "bg-warn animate-pulse" : "bg-cyan-neon"}`} />
-      {text}
+      {t(text)}
     </div>
   );
 }
@@ -92,9 +94,13 @@ function Desk() {
 
 export default function App() {
   const introDone = useStore((s) => s.introDone);
+  const language = useStore((s) => s.language);
   useEffect(() => connectLive(), []);
+  useEffect(() => {
+    document.documentElement.lang = language === "te" ? "te" : "en";
+  }, [language]);
   return (
-    <div className="h-full">
+    <div className="h-full" lang={language === "te" ? "te" : "en"}>
       {introDone ? <Desk /> : <Intro />}
       <Toasts />
       <Confetti />

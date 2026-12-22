@@ -3,11 +3,13 @@ import { useEffect, useMemo, useState } from "react";
 import { useStore } from "../store/useStore";
 import { post } from "../lib/api";
 import { openSocial } from "../config/social";
+import { useT } from "../lib/i18n";
 
 interface Cmd { id: string; label: string; hint: string; run: () => void }
 
 /** Ctrl/Cmd+K command palette. */
 export function CommandPalette() {
+  const t = useT();
   const open = useStore((s) => s.paletteOpen);
   const set = useStore((s) => s.set);
   const [q, setQ] = useState("");
@@ -36,7 +38,7 @@ export function CommandPalette() {
     ];
   }, []);
 
-  const list = cmds.filter((c) => c.label.toLowerCase().includes(q.toLowerCase()));
+  const list = cmds.filter((c) => t(c.label).toLowerCase().includes(q.toLowerCase()));
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -76,18 +78,18 @@ export function CommandPalette() {
                 if (e.key === "ArrowUp") setIdx((i) => Math.max(0, i - 1));
                 if (e.key === "Enter") exec(list[idx]);
               }}
-              placeholder="Type a command…"
+              placeholder={t("Type a command…")}
               className="w-full border-b border-white/10 bg-transparent px-5 py-4 font-display text-base text-white placeholder:text-slate-500 focus:outline-none"
             />
             <div className="max-h-[50vh] overflow-y-auto p-2">
               {list.map((c, i) => (
                 <button key={c.id} onMouseEnter={() => setIdx(i)} onClick={() => exec(c)}
                   className={`flex w-full items-center justify-between rounded-lg px-3 py-2.5 text-left text-sm ${i === idx ? "bg-cyan-500/15 text-white" : "text-slate-300"}`}>
-                  {c.label}
-                  <span className="text-[10px] uppercase tracking-widest text-slate-500">{c.hint}</span>
+                  {t(c.label)}
+                  <span className="text-[10px] uppercase tracking-widest text-slate-500">{t(c.hint)}</span>
                 </button>
               ))}
-              {!list.length && <div className="px-3 py-6 text-center text-sm text-slate-500">No matching command</div>}
+              {!list.length && <div className="px-3 py-6 text-center text-sm text-slate-500">{t("No matching command")}</div>}
             </div>
           </motion.div>
         </motion.div>

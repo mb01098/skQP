@@ -10,6 +10,8 @@ const persisted = (k: string, d: boolean) => {
   const v = store?.getItem(k);
   return v == null ? d : v === "1";
 };
+const savedLanguage = store?.getItem("qp_language");
+export type Language = "en" | "te";
 
 export interface AgentLive {
   last?: AgentResult;
@@ -25,6 +27,7 @@ interface State {
   beginner: boolean;
   sound: boolean;
   force2D: boolean;
+  language: Language;
   paletteOpen: boolean;
   wsConnected: boolean;
   selectedAgent: AgentName | null;
@@ -60,6 +63,7 @@ interface State {
   backtestProgress: number;
   // actions
   set: (p: Partial<State>) => void;
+  setLanguage: (language: Language) => void;
   setView: (v: ViewId) => void;
   toggle: (k: "beginner" | "sound" | "force2D") => void;
   pushToast: (t: Omit<Toast, "id">) => void;
@@ -83,6 +87,7 @@ export const useStore = create<State>((set, get) => ({
   beginner: persisted("qp_beginner", true),
   sound: persisted("qp_sound", false),
   force2D: persisted("qp_force2d", false),
+  language: savedLanguage === "te" ? "te" : "en",
   paletteOpen: false,
   wsConnected: false,
   selectedAgent: null,
@@ -117,6 +122,10 @@ export const useStore = create<State>((set, get) => ({
   backtestProgress: 0,
 
   set: (p) => set(p),
+  setLanguage: (language) => {
+    store?.setItem("qp_language", language);
+    set({ language });
+  },
   setView: (v) => set({ view: v, paletteOpen: false }),
   toggle: (k) => {
     const next = !get()[k];

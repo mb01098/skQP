@@ -4,6 +4,7 @@ import { Glass } from "./Glass";
 import { ConfidenceRing } from "./Metrics";
 import { px } from "../lib/format";
 import type { CycleSummary } from "../lib/types";
+import { useT } from "../lib/i18n";
 
 function items(c: CycleSummary, mult: number) {
   const s = c.setup!;
@@ -23,6 +24,7 @@ function items(c: CycleSummary, mult: number) {
 
 /** "Why this trade?": animated checklist, Claude's 3-sentence reasoning and a confidence ring. */
 export function WhyThisTrade({ compact = false }: { compact?: boolean }) {
+  const t = useT();
   const instrument = useStore((s) => s.instrument);
   const cycle = useStore((s) => s.lastCycle[s.instrument]);
   const params = useStore((s) => s.params);
@@ -31,10 +33,10 @@ export function WhyThisTrade({ compact = false }: { compact?: boolean }) {
 
   if (!cycle?.setup) {
     return (
-      <Glass className="p-4" title={`Why this trade? · ${instrument}`}>
+      <Glass className="p-4" title={`${t("Why this trade?")} · ${instrument}`}>
         <div className="mt-3 flex items-center gap-3 text-sm text-slate-400">
           <span className="relative flex h-3 w-3"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cyan-400 opacity-60" /><span className="relative inline-flex h-3 w-3 rounded-full bg-cyan-500" /></span>
-          The Hunter is scanning for a liquidity sweep. Press <b className="text-cyan-200">Run Demo Scenario</b> to see one now.
+          {t("The Hunter is scanning for a liquidity sweep. Press ")}<b className="text-cyan-200">{t("Run Demo Scenario")}</b>{t(" to see one now.")}
         </div>
         <div className="mt-3 space-y-2">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-4 rounded" />)}</div>
       </Glass>
@@ -46,7 +48,7 @@ export function WhyThisTrade({ compact = false }: { compact?: boolean }) {
   const outcomeStyle = { taken: "text-profit border-profit/50 bg-profit/10", vetoed: "text-rose-300 border-loss/50 bg-loss/10",
     skipped: "text-amber-200 border-warn/50 bg-warn/10", error: "text-rose-300 border-loss/50 bg-loss/10", none: "text-slate-300 border-white/10" }[cycle.outcome];
   return (
-    <Glass className="p-4" tilt cursor="Inspect" title={`Why this trade? · ${s.instrument}`}
+    <Glass className="p-4" tilt cursor="Inspect" title={`${t("Why this trade?")} · ${s.instrument}`}
       right={<span className={`chip ${outcomeStyle}`}>{cycle.outcome.toUpperCase()}</span>}>
       <AnimatePresence mode="wait">
         <motion.div key={s.signal_id} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="mt-3">
@@ -61,8 +63,8 @@ export function WhyThisTrade({ compact = false }: { compact?: boolean }) {
                     {it.ok === null ? "…" : it.ok ? "✓" : "✕"}
                   </motion.span>
                   <span className="min-w-0">
-                    <span className="font-medium text-slate-100">{it.label}</span>
-                    {!compact && <span className="block truncate text-[11px] text-slate-400">{it.detail}</span>}
+                    <span className="font-medium text-slate-100">{t(it.label)}</span>
+                    {!compact && <span className="block truncate text-[11px] text-slate-400">{t(it.detail)}</span>}
                   </span>
                 </motion.li>
               ))}
@@ -73,7 +75,7 @@ export function WhyThisTrade({ compact = false }: { compact?: boolean }) {
             <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.8 }}
               className="mt-3 rounded-xl border border-violet-neon/25 bg-violet-500/[0.07] p-3">
               <div className="mb-1 flex items-center gap-2 text-[10px] uppercase tracking-widest text-violet-300">
-                <span>◆ Analyst · {analystMode === "claude" ? "Claude" : "rule-based"}</span>
+                <span>◆ Analyst · {t(analystMode === "claude" ? "Claude" : "rule-based")}</span>
               </div>
               <p className="text-[12.5px] leading-relaxed text-slate-200">{d.reasoning}</p>
               {!beginner && (

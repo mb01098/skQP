@@ -1,4 +1,6 @@
 import { Component, type ErrorInfo, type ReactNode } from "react";
+import { useStore } from "../store/useStore";
+import { translate } from "../lib/i18n";
 
 interface Props { children: ReactNode; label?: string }
 interface State { failed: boolean }
@@ -17,11 +19,12 @@ export class ErrorBoundary extends Component<Props, State> {
 
   render() {
     if (!this.state.failed) return this.props.children;
+    const t = (text: string) => translate(text, useStore.getState().language);
     return (
       <div className="glass flex flex-col items-center justify-center gap-2 p-6 text-center">
-        <div className="font-display text-sm font-semibold text-amber-200">This panel hit a snag</div>
-        <p className="text-xs text-slate-400">The rest of the desk keeps running. Retry to reload {this.props.label ?? "it"}.</p>
-        <button className="btn-ghost px-3 py-1.5 text-xs" onClick={() => this.setState({ failed: false })}>Retry</button>
+        <div className="font-display text-sm font-semibold text-amber-200">{t("This panel hit a snag")}</div>
+        <p className="text-xs text-slate-400">{t("The rest of the desk keeps running. Retry to reload")} {this.props.label ?? "it"}.</p>
+        <button className="btn-ghost px-3 py-1.5 text-xs" onClick={() => this.setState({ failed: false })}>{t("Retry")}</button>
       </div>
     );
   }

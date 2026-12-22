@@ -3,6 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { Glass } from "./Glass";
 import type { Candle, Setup } from "../lib/types";
 import { px } from "../lib/format";
+import { useT } from "../lib/i18n";
 
 const STEPS = [
   { t: 0, title: "1 · Liquidity pool", body: "Equal highs / a key level form. Breakout traders park buy-stops just above it: that's liquidity." },
@@ -58,6 +59,7 @@ const clamp01 = (x: number) => Math.max(0, Math.min(1, x));
 
 /** Step-by-step animated playback of a liquidity sweep with scrubber and Play/Pause. */
 export function SweepVisualizer({ setup, candles, height = 300 }: { setup?: Setup | null; candles?: Candle[]; height?: number }) {
+  const translate = useT();
   const reduce = useReducedMotion();
   const live = useMemo(() => (setup && candles ? fromLive(setup, candles) : null), [setup, candles]);
   const m = live ?? textbook();
@@ -142,11 +144,11 @@ export function SweepVisualizer({ setup, candles, height = 300 }: { setup?: Setu
   ];
 
   return (
-    <Glass className="p-4" title={<span>Liquidity Sweep Visualizer · <span className="text-cyan-300 normal-case tracking-normal">{m.label}</span></span>}
+    <Glass className="p-4" title={<span>{translate("Liquidity Sweep Visualizer")} · <span className="text-cyan-300 normal-case tracking-normal">{translate(m.label)}</span></span>}
       right={
         <div className="flex items-center gap-2">
           <button data-cursor={playing ? "Pause" : "Play"} onClick={() => { if (t >= 1) setT(0); setPlaying((p) => !p); }} className="btn-ghost px-3 py-1 text-xs">
-            {playing ? "❚❚ Pause" : t >= 1 ? "↺ Replay" : "▶ Play"}
+            {playing ? `❚❚ ${translate("Pause")}` : t >= 1 ? `↺ ${translate("Replay")}` : `▶ ${translate("Play")}`}
           </button>
         </div>
       }>
@@ -162,7 +164,7 @@ export function SweepVisualizer({ setup, candles, height = 300 }: { setup?: Setu
           animate={{ opacity: s2 > 0.6 ? 0.15 : 0.3 + 0.5 * s1 }} />
         <line x1={0} x2={W - 100} y1={y(m.level)} y2={y(m.level)} stroke="#22d3ee" strokeDasharray="5 4" strokeWidth="1.3" opacity={0.4 + 0.6 * s1} />
         <text x={8} y={y(m.level) + (bear ? -40 : 48)} fill="#67e8f9" fontSize="11" fontFamily="JetBrains Mono" opacity={s1}>
-          {bear ? "BUY-STOPS RESTING ABOVE" : "SELL-STOPS RESTING BELOW"} · {px(m.level, m.instrument)}
+          {translate(bear ? "BUY-STOPS RESTING ABOVE" : "SELL-STOPS RESTING BELOW")} · {px(m.level, m.instrument)}
         </text>
         {/* resting stop dots */}
         {Array.from({ length: 14 }).map((_, k) => {
@@ -202,7 +204,7 @@ export function SweepVisualizer({ setup, candles, height = 300 }: { setup?: Setu
         })}
         {s3 >= 1 && (
           <motion.text initial={{ opacity: 0 }} animate={{ opacity: 1 }} x={x(m.pre.length + m.ev.length - 1) - 30} y={y(lastEv.close) + (bear ? 26 : -18)} fill="#fbbf24" fontSize="11" fontFamily="Space Grotesk" fontWeight="700">
-            DISPLACEMENT
+            {translate("DISPLACEMENT")}
           </motion.text>
         )}
       </svg>
@@ -215,13 +217,13 @@ export function SweepVisualizer({ setup, candles, height = 300 }: { setup?: Setu
         {STEPS.map((s, i) => (
           <button key={s.title} onClick={() => { setPlaying(false); setT(s.t + 0.249); }}
             className={`rounded-lg border px-2 py-1.5 text-left text-[11px] transition-colors ${i === stepIdx ? "border-cyan-neon/60 bg-cyan-500/10 text-cyan-100" : "border-white/[0.06] text-slate-400"}`}>
-            {s.title}
+            {translate(s.title)}
           </button>
         ))}
       </div>
       <AnimatePresence mode="wait">
         <motion.p key={stepIdx} initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="mt-2 text-[12.5px] text-slate-300">
-          {STEPS[stepIdx].body}
+          {translate(STEPS[stepIdx].body)}
         </motion.p>
       </AnimatePresence>
     </Glass>

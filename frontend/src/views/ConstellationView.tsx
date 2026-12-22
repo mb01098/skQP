@@ -3,6 +3,7 @@ import { lazy, Suspense, useMemo, useState } from "react";
 import { useStore } from "../store/useStore";
 import { AGENTS, type AgentName, type AgentResult } from "../lib/types";
 import { weakGpu } from "../lib/format";
+import { useT } from "../lib/i18n";
 
 const ConstellationScene = lazy(() => import("../scenes/ConstellationScene"));
 
@@ -15,6 +16,7 @@ const STATUS_STYLE: Record<string, string> = {
 
 /** 2D fallback for weak GPUs / mobile: same data, SVG nodes and animated links. */
 function Constellation2D() {
+  const t = useT();
   const agents = useStore((s) => s.agents);
   const selected = useStore((s) => s.selectedAgent);
   const set = useStore((s) => s.set);
@@ -35,7 +37,7 @@ function Constellation2D() {
             <circle cx={pts[i].x} cy={pts[i].y} r={20} fill={veto ? "#f43f5e" : a.color} stroke={selected === a.name ? "#fff" : "none"} strokeWidth="2"
               style={{ filter: `drop-shadow(0 0 10px ${a.color})` }} />
             <text x={pts[i].x} y={pts[i].y + 44} textAnchor="middle" fill="#e2e8f0" fontSize="13" fontFamily="Space Grotesk">{a.name}</text>
-            <text x={pts[i].x} y={pts[i].y + 59} textAnchor="middle" fill="#64748b" fontSize="9.5">{a.role.toUpperCase()}</text>
+            <text x={pts[i].x} y={pts[i].y + 59} textAnchor="middle" fill="#64748b" fontSize="9.5">{t(a.role).toUpperCase()}</text>
           </g>
         );
       })}
@@ -44,6 +46,7 @@ function Constellation2D() {
 }
 
 function AgentPanel({ name }: { name: AgentName }) {
+  const t = useT();
   const live = useStore((s) => s.agents[name]);
   const beginner = useStore((s) => s.beginner);
   const set = useStore((s) => s.set);
@@ -58,34 +61,34 @@ function AgentPanel({ name }: { name: AgentName }) {
         <span className="h-9 w-9 rounded-full" style={{ background: spec.color, boxShadow: `0 0 18px ${spec.color}` }} />
         <div className="min-w-0 flex-1">
           <div className="font-display text-lg font-semibold text-white">{spec.name}</div>
-          <div className="label">{spec.role}</div>
+          <div className="label">{t(spec.role)}</div>
         </div>
         <button onClick={() => set({ selectedAgent: null })} data-cursor="Close" className="btn-ghost h-8 w-8 p-0">✕</button>
       </div>
       <div className="flex-1 space-y-3 overflow-y-auto p-4">
-        <p className="text-sm text-slate-300">{spec.blurb}</p>
+        <p className="text-sm text-slate-300">{t(spec.blurb)}</p>
         <div className="grid grid-cols-3 gap-2">
-          <div className="rounded-lg bg-black/25 p-2"><div className="label">Status</div>
-            <span className={`chip mt-1 ${STATUS_STYLE[last?.status ?? "skip"]}`}>{(last?.status ?? "idle").toUpperCase()}</span></div>
-          <div className="rounded-lg bg-black/25 p-2"><div className="label">Latency</div><div className="num mt-1 text-sm text-white">{last ? `${last.latency_ms} ms` : "—"}</div></div>
-          <div className="rounded-lg bg-black/25 p-2"><div className="label">Avg</div><div className="num mt-1 text-sm text-white">{avgLatency ? `${avgLatency.toFixed(1)} ms` : "—"}</div></div>
+          <div className="rounded-lg bg-black/25 p-2"><div className="label">{t("Status")}</div>
+            <span className={`chip mt-1 ${STATUS_STYLE[last?.status ?? "skip"]}`}>{t(last?.status ?? "idle").toUpperCase()}</span></div>
+          <div className="rounded-lg bg-black/25 p-2"><div className="label">{t("Latency")}</div><div className="num mt-1 text-sm text-white">{last ? `${last.latency_ms} ms` : "—"}</div></div>
+          <div className="rounded-lg bg-black/25 p-2"><div className="label">{t("Avg")}</div><div className="num mt-1 text-sm text-white">{avgLatency ? `${avgLatency.toFixed(1)} ms` : "—"}</div></div>
         </div>
         <div>
-          <div className="label mb-1.5">Live reasoning {last?.instrument ? `· ${last.instrument}` : ""}</div>
+          <div className="label mb-1.5">{t("Live reasoning")} {last?.instrument ? `· ${last.instrument}` : ""}</div>
           <div className="rounded-xl border border-white/[0.07] bg-black/30 p-3 text-[13px] leading-relaxed text-slate-100">
-            {last?.summary ?? "Waiting for the next 5M candle close…"}
+            {last?.summary ?? t("Waiting for the next 5M candle close…")}
           </div>
         </div>
         {!beginner && last && (
           <div>
-            <div className="label mb-1.5">Outputs (data)</div>
+            <div className="label mb-1.5">{t("Outputs (data)")}</div>
             <pre className="max-h-56 overflow-auto rounded-xl bg-black/40 p-3 font-mono text-[10.5px] leading-snug text-cyan-100/90">
               {JSON.stringify(last.data, null, 2).slice(0, 4000)}
             </pre>
           </div>
         )}
         <div>
-          <div className="label mb-1.5">Recent runs</div>
+          <div className="label mb-1.5">{t("Recent runs")}</div>
           <ul className="space-y-1">
             {live.history.slice(0, beginner ? 6 : 14).map((r, i) => (
               <li key={`${r.timestamp}-${i}`} className="flex items-center gap-2 text-[11.5px]">
@@ -102,6 +105,7 @@ function AgentPanel({ name }: { name: AgentName }) {
 }
 
 function Ticker() {
+  const t = useT();
   const ticker = useStore((s) => s.ticker);
   const items: AgentResult[] = useMemo(() => ticker.slice(0, 5), [ticker]);
   return (
@@ -112,7 +116,7 @@ function Ticker() {
             className="glass flex items-center gap-2 rounded-xl px-3 py-1.5 text-[11.5px]">
             <span className="h-2 w-2 flex-none rounded-full" style={{ background: AGENTS.find((a) => a.name === r.agent)?.color }} />
             <span className="font-semibold text-white">{r.agent}</span>
-            <span className={`chip flex-none py-0 text-[9px] ${STATUS_STYLE[r.status]}`}>{r.status}</span>
+            <span className={`chip flex-none py-0 text-[9px] ${STATUS_STYLE[r.status]}`}>{t(r.status)}</span>
             <span className="truncate text-slate-300">{r.summary}</span>
           </motion.div>
         ))}
@@ -122,6 +126,7 @@ function Ticker() {
 }
 
 export function ConstellationView() {
+  const t = useT();
   const selected = useStore((s) => s.selectedAgent);
   const force2D = useStore((s) => s.force2D);
   const [weak] = useState(() => weakGpu());
@@ -136,8 +141,8 @@ export function ConstellationView() {
         )}
       </div>
       <div className="pointer-events-none absolute left-4 top-4 z-10">
-        <div className="font-display text-xl font-semibold text-white">Agent Constellation</div>
-        <div className="mt-0.5 text-xs text-slate-400">Scout → Cartographer → Hunter → Analyst → Guardian → Executioner → Chronicler · click an orb to inspect {use2D ? "· 2D mode" : "· drag to orbit"}</div>
+        <div className="font-display text-xl font-semibold text-white">{t("Agent Constellation")}</div>
+        <div className="mt-0.5 text-xs text-slate-400">{t(`Scout → Cartographer → Hunter → Analyst → Guardian → Executioner → Chronicler · click an orb to inspect · ${use2D ? "2D mode" : "drag to orbit"}`)}</div>
       </div>
       <Ticker />
       <AnimatePresence>{selected && <AgentPanel key={selected} name={selected} />}</AnimatePresence>

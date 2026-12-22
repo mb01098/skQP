@@ -7,9 +7,11 @@ import { post } from "../lib/api";
 import { maybeSocialToast } from "../lib/live";
 import { usd } from "../lib/format";
 import type { BacktestResult, Instrument } from "../lib/types";
+import { useT } from "../lib/i18n";
 
 function Heatmap({ rows }: { rows: BacktestResult["monthly"] }) {
-  if (!rows.length) return <p className="text-sm text-slate-500">No closed trades in this window.</p>;
+  const t = useT();
+  if (!rows.length) return <p className="text-sm text-slate-500">{t("No closed trades in this window.")}</p>;
   const max = Math.max(...rows.map((r) => Math.abs(r.pct)), 0.5);
   return (
     <div className="grid grid-cols-[repeat(auto-fill,minmax(96px,1fr))] gap-2">
@@ -30,6 +32,7 @@ function Heatmap({ rows }: { rows: BacktestResult["monthly"] }) {
 }
 
 export function BacktestView() {
+  const t = useT();
   const [instrument, setInstrument] = useState<Instrument>("XAUUSD");
   const [days, setDays] = useState(45);
   const [seed, setSeed] = useState(42);
@@ -75,10 +78,10 @@ export function BacktestView() {
 
   return (
     <div className="h-full space-y-3 overflow-y-auto pb-2">
-      <Glass className="p-4" title="Backtest Lab · same Hunter + Guardian rules as live" glow="violet">
+      <Glass className="p-4" title={t("Backtest Lab · same Hunter + Guardian rules as live")} glow="violet">
         <div className="mt-3 flex flex-wrap items-end gap-4">
           <div>
-            <div className="label mb-1">Instrument</div>
+            <div className="label mb-1">{t("Instrument")}</div>
             <div className="flex gap-1.5">
               {(["XAUUSD", "BTCUSD"] as Instrument[]).map((i) => (
                 <button key={i} onClick={() => setInstrument(i)} className={`rounded-lg px-3 py-1.5 text-xs ${instrument === i ? "bg-violet-500/20 text-white shadow-violet" : "btn-ghost"}`}>{i}</button>
@@ -86,38 +89,38 @@ export function BacktestView() {
             </div>
           </div>
           <label className="w-56">
-            <div className="label mb-1">Days of history: <span className="num text-white">{days}</span></div>
+            <div className="label mb-1">{t("Days of history:")} <span className="num text-white">{days}</span></div>
             <input type="range" min={15} max={120} value={days} onChange={(e) => setDays(Number(e.target.value))} className="w-full accent-violet-400" />
           </label>
           {!beginner && (
             <label className="w-28">
-              <div className="label mb-1">Seed</div>
+              <div className="label mb-1">{t("Seed")}</div>
               <input className="input py-1.5" type="number" value={seed} onChange={(e) => setSeed(Number(e.target.value))} />
             </label>
           )}
-          <button onClick={run} disabled={running} data-cursor="Run" className="btn-primary">{running ? "Running…" : "Run backtest"}</button>
+          <button onClick={run} disabled={running} data-cursor="Run" className="btn-primary">{running ? t("Running…") : t("Run backtest")}</button>
           {running && (
             <div className="h-2 w-56 overflow-hidden rounded-full bg-white/10">
               <motion.div className="h-full bg-gradient-to-r from-cyan-400 to-violet-500" animate={{ width: `${Math.max(4, progress * 100)}%` }} />
             </div>
           )}
         </div>
-        <p className="mt-3 text-[11.5px] text-amber-200/80">Backtests on synthetic or historical data do not guarantee future results. The Analyst uses rule-based scoring here for reproducibility.</p>
+        <p className="mt-3 text-[11.5px] text-amber-200/80">{t("Backtests on synthetic or historical data do not guarantee future results. The Analyst uses rule-based scoring here for reproducibility.")}</p>
       </Glass>
 
-      {!res && !running && <Glass className="p-10 text-center text-sm text-slate-400">Pick an instrument and run a backtest to see the equity replay, trade markers and a monthly returns heatmap.</Glass>}
+      {!res && !running && <Glass className="p-10 text-center text-sm text-slate-400">{t("Pick an instrument and run a backtest to see the equity replay, trade markers and a monthly returns heatmap.")}</Glass>}
       {running && !res && <div className="grid grid-cols-4 gap-3">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-24 rounded-2xl" />)}</div>}
 
       {res && st && (
         <>
           <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-6">
             {[
-              { k: "Net P/L", v: st.net_pnl, f: (x: number) => `${x >= 0 ? "+" : ""}${usd(x, 0)}`, c: st.net_pnl >= 0 ? "text-profit" : "text-loss" },
-              { k: "Return", v: st.return_pct, f: (x: number) => `${x.toFixed(2)}%`, c: st.return_pct >= 0 ? "text-profit" : "text-loss" },
-              { k: "Win rate", v: st.win_rate, f: (x: number) => `${x.toFixed(1)}%`, c: "text-white" },
-              { k: "Profit factor", v: st.profit_factor, f: (x: number) => x.toFixed(2), c: "text-white" },
-              { k: "Max drawdown", v: st.max_drawdown_pct, f: (x: number) => `${x.toFixed(2)}%`, c: "text-amber-200" },
-              { k: "Trades", v: st.trades, f: (x: number) => String(Math.round(x)), c: "text-white" },
+              { k: t("Net P/L"), v: st.net_pnl, f: (x: number) => `${x >= 0 ? "+" : ""}${usd(x, 0)}`, c: st.net_pnl >= 0 ? "text-profit" : "text-loss" },
+              { k: t("Return"), v: st.return_pct, f: (x: number) => `${x.toFixed(2)}%`, c: st.return_pct >= 0 ? "text-profit" : "text-loss" },
+              { k: t("Win rate"), v: st.win_rate, f: (x: number) => `${x.toFixed(1)}%`, c: "text-white" },
+              { k: t("Profit factor"), v: st.profit_factor, f: (x: number) => x.toFixed(2), c: "text-white" },
+              { k: t("Max drawdown"), v: st.max_drawdown_pct, f: (x: number) => `${x.toFixed(2)}%`, c: "text-amber-200" },
+              { k: t("Trades"), v: st.trades, f: (x: number) => String(Math.round(x)), c: "text-white" },
             ].map((x, i) => (
               <motion.div key={x.k} initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.07 }}>
                 <Glass className="p-3.5" tilt>
@@ -127,22 +130,22 @@ export function BacktestView() {
               </motion.div>
             ))}
           </div>
-          <Glass className="p-4" title={`Equity replay · ${res.instrument} · ${res.days} days · ${res.candles.toLocaleString()} candles`}
-            right={<button onClick={() => setRes({ ...res })} className="btn-ghost px-3 py-1 text-xs">↺ Replay</button>}>
+          <Glass className="p-4" title={`${t("Equity replay")} · ${res.instrument} · ${res.days} ${t("days")} · ${res.candles.toLocaleString()} ${t("candles")}`}
+            right={<button onClick={() => setRes({ ...res })} className="btn-ghost px-3 py-1 text-xs">↺ {t("Replay")}</button>}>
             <div className="mt-3"><EquityCurve points={shown} markers={markers} color="auto" height={220} /></div>
             <div className="mt-2 flex gap-4 text-[11px] text-slate-400">
               <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-cyan-neon" />entry</span>
               <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-profit" />winning exit</span>
               <span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-loss" />losing exit</span>
-              {!beginner && <span className="num ml-auto">expectancy {usd(st.expectancy)} · avg win {usd(st.avg_win)} · avg loss {usd(st.avg_loss)} · ran in {res.elapsed_s}s</span>}
+              {!beginner && <span className="num ml-auto">{t("expectancy")} {usd(st.expectancy)} · {t("avg win")} {usd(st.avg_win)} · {t("avg loss")} {usd(st.avg_loss)} · {t("ran in")} {res.elapsed_s}s</span>}
             </div>
           </Glass>
           <div className="grid gap-3 xl:grid-cols-[2fr_1fr]">
-            <Glass className="p-4" title="Monthly returns"><div className="mt-3"><Heatmap rows={res.monthly} /></div></Glass>
-            <Glass className="p-4" title="AEGIS decisions">
+            <Glass className="p-4" title={t("Monthly returns")}><div className="mt-3"><Heatmap rows={res.monthly} /></div></Glass>
+            <Glass className="p-4" title={t("AEGIS decisions")}>
               <div className="mt-3 space-y-2 text-sm">
-                <div className="flex justify-between"><span className="text-slate-400">Taken</span><span className="num text-emerald-300">{res.decisions.taken}</span></div>
-                <div className="flex justify-between"><span className="text-slate-400">Vetoed</span><span className="num text-rose-300">{res.decisions.vetoed}</span></div>
+                <div className="flex justify-between"><span className="text-slate-400">{t("Taken")}</span><span className="num text-emerald-300">{res.decisions.taken}</span></div>
+                <div className="flex justify-between"><span className="text-slate-400">{t("Vetoed")}</span><span className="num text-rose-300">{res.decisions.vetoed}</span></div>
                 {Object.entries(res.veto_reasons).sort((a, b) => b[1] - a[1]).map(([k, v]) => {
                   const max = Math.max(...Object.values(res.veto_reasons));
                   return (

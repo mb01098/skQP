@@ -20,7 +20,29 @@ ROOT = Path(__file__).resolve().parent
 FRONTEND = ROOT / "frontend"
 VENV = ROOT / ".venv"
 PY = VENV / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-NPM = "npm.cmd" if os.name == "nt" else "npm"
+
+
+def npm_executable() -> str:
+    """Find npm even when its installation directory is missing from PATH."""
+    names = ("npm.cmd", "npm") if os.name == "nt" else ("npm",)
+    for name in names:
+        found = shutil.which(name)
+        if found:
+            npm_dir = str(Path(found).resolve().parent)
+            os.environ["PATH"] = npm_dir + os.pathsep + os.environ.get("PATH", "")
+            return found
+
+    if os.name == "nt":
+        candidates = (
+            Path(os.environ.get("ProgramFiles", r"C:\Program Files")) / "nodejs" / "npm.cmd",
+            Path(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)")) / "nodejs" / "npm.cmd",
+            Path(os.environ.get("APPDATA", "")) / "npm" / "npm.cmd",
+        )
+        for candidate in candidates:
+            if candidate.is_file():
+                os.environ["PATH"] = str(candidate.parent) + os.pathsep + os.environ.get("PATH", "")
+                return str(candidate)
+    raise FileNotFoundError("npm was not found. Install Node.js or add its installation directory to PATH.")
 
 
 def env_port() -> int:
@@ -40,7 +62,7 @@ def ensure_setup() -> None:
         subprocess.check_call([str(PY), "-m", "pip", "install", "-q", "-r", str(ROOT / "requirements.txt")])
     if not (FRONTEND / "node_modules").exists():
         print("• Installing frontend packages (first run)…")
-        subprocess.check_call([NPM, "install", "--no-audit", "--no-fund"], cwd=FRONTEND)
+        subprocess.check_call([npm_executable(), "install", "--no-audit", "--no-fund"], cwd=FRONTEND)
 
 
 def wait_for(url: str, timeout: float = 90) -> bool:
@@ -58,15 +80,35 @@ def wait_for(url: str, timeout: float = 90) -> bool:
 def main() -> int:
     ensure_setup()
     port = env_port()
+    frontend_port = int(os.getenv("QP_FRONTEND_PORT", "5173"))
+    api_url = f"http://127.0.0.1:{port}/api/health"
+    web_url = f"http://127.0.0.1:{frontend_port}/"
+    api_already_running = wait_for(api_url, timeout=1)
+    web_already_running = wait_for(web_url, timeout=1)
+    npm = None if web_already_running else npm_executable()
     env = {**os.environ, "QP_API": f"http://127.0.0.1:{port}", "PYTHONUNBUFFERED": "1"}
-    backend = subprocess.Popen([str(PY), "-m", "uvicorn", "backend.main:app", "--host", "127.0.0.1", "--port", str(port)], cwd=ROOT, env=env)
-    frontend = subprocess.Popen([NPM, "run", "dev", "--", "--host", "127.0.0.1"], cwd=FRONTEND, env=env)
-    ok_api = wait_for(f"http://127.0.0.1:{port}/api/health")
-    ok_web = wait_for("http://127.0.0.1:5173/")
+    backend = None
+    frontend = None
+
+    if not api_already_running:
+        backend = subprocess.Popen(
+            [str(PY), "-m", "uvicorn", "backend.main:app", "--host", "127.0.0.1", "--port", str(port)],
+            cwd=ROOT,
+            env=env,
+        )
+    if not web_already_running:
+        frontend = subprocess.Popen(
+            [npm, "run", "dev", "--", "--host", "127.0.0.1", "--port", str(frontend_port), "--strictPort"],
+            cwd=FRONTEND,
+            env=env,
+        )
+
+    ok_api = wait_for(api_url)
+    ok_web = wait_for(web_url)
     print("\n" + "=" * 64)
     print("  QUANT PILOT  ·  by Sumedh Kumar · SUMEDHHKUMAR.ai")
     print("=" * 64)
-    print(f"  App      : http://localhost:5173        {'OK' if ok_web else 'NOT RESPONDING'}")
+    print(f"  App      : http://localhost:{frontend_port}        {'OK' if ok_web else 'NOT RESPONDING'}")
     print(f"  API      : http://127.0.0.1:{port}/api/health   {'OK' if ok_api else 'NOT RESPONDING'}")
     print("  Restart  : python run.py   (or: npm run start)")
     print("-" * 64)
@@ -80,13 +122,14 @@ def main() -> int:
     print("  Educational use only. Not financial advice. Trading involves risk of loss.")
     print("=" * 64 + "\n")
     try:
-        while backend.poll() is None and frontend.poll() is None:
+        owned_processes = [p for p in (backend, frontend) if p is not None]
+        while owned_processes and all(p.poll() is None for p in owned_processes):
             time.sleep(1)
     except KeyboardInterrupt:
         pass
     finally:
         for p in (frontend, backend):
-            if p.poll() is None:
+            if p is not None and p.poll() is None:
                 if os.name == "nt":
                     subprocess.call(["taskkill", "/F", "/T", "/PID", str(p.pid)], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
                 else:

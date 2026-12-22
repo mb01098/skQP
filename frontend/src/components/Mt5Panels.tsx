@@ -5,9 +5,11 @@ import { Glass } from "./Glass";
 import { post } from "../lib/api";
 import { loadMt5Log } from "../lib/live";
 import { dateTime, px, usd } from "../lib/format";
+import { useT } from "../lib/i18n";
 
 /** MT5 status: connection light, account, balance/equity, server, ping, and every failing check with its fix. */
 export function Mt5StatusCard({ showActions = true }: { showActions?: boolean }) {
+  const t = useT();
   const mt5 = useStore((s) => s.mt5);
   const [busy, setBusy] = useState<string | null>(null);
   const acc = mt5?.account;
@@ -18,31 +20,31 @@ export function Mt5StatusCard({ showActions = true }: { showActions?: boolean })
     try { await fn(); } catch { /* toast already shown */ } finally { setBusy(null); }
   };
   return (
-    <Glass className="p-4" title="MetaTrader 5" right={
+    <Glass className="p-4" title={t("MetaTrader 5")} right={
       <span className="flex items-center gap-2 text-[11px] text-slate-300">
         <span className={`h-2.5 w-2.5 rounded-full ${light}`} />
-        {!mt5?.available ? "Unavailable" : ready ? "Ready" : mt5?.connected ? "Needs attention" : "Disconnected"}
+        {t(!mt5?.available ? "Unavailable" : ready ? "Ready" : mt5?.connected ? "Needs attention" : "Disconnected")}
       </span>}>
       {acc ? (
         <div className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-[12.5px]">
-          <div className="text-slate-400">Account</div><div className="num text-right text-slate-100">{acc.login}</div>
-          <div className="text-slate-400">Name</div><div className="truncate text-right text-slate-100">{acc.name}</div>
-          <div className="text-slate-400">Server</div><div className="truncate text-right text-slate-100">{acc.server}</div>
-          <div className="text-slate-400">Type</div>
+          <div className="text-slate-400">{t("Account")}</div><div className="num text-right text-slate-100">{acc.login}</div>
+          <div className="text-slate-400">{t("Name")}</div><div className="truncate text-right text-slate-100">{acc.name}</div>
+          <div className="text-slate-400">{t("Server")}</div><div className="truncate text-right text-slate-100">{acc.server}</div>
+          <div className="text-slate-400">{t("Type")}</div>
           <div className={`text-right font-semibold ${acc.trade_mode === "DEMO" ? "text-emerald-300" : "text-rose-300"}`}>{acc.trade_mode}</div>
-          <div className="text-slate-400">Balance</div><div className="num text-right text-slate-100">{usd(acc.balance)}</div>
-          <div className="text-slate-400">Equity</div><div className="num text-right text-slate-100">{usd(acc.equity)}</div>
-          <div className="text-slate-400">Ping</div><div className="num text-right text-slate-100">{mt5?.ping_ms ?? "—"} ms</div>
+          <div className="text-slate-400">{t("Balance")}</div><div className="num text-right text-slate-100">{usd(acc.balance)}</div>
+          <div className="text-slate-400">{t("Equity")}</div><div className="num text-right text-slate-100">{usd(acc.equity)}</div>
+          <div className="text-slate-400">{t("Ping")}</div><div className="num text-right text-slate-100">{mt5?.ping_ms ?? "—"} ms</div>
         </div>
       ) : (
-        <p className="mt-3 text-sm text-slate-400">{mt5?.available ? "No account information yet." : "MT5 bridge unavailable on this machine."}</p>
+        <p className="mt-3 text-sm text-slate-400">{t(mt5?.available ? "No account information yet." : "MT5 bridge unavailable on this machine.")}</p>
       )}
       {!!mt5?.issues?.length && (
         <ul className="mt-3 space-y-2">
           {mt5.issues.map((i) => (
             <li key={i.code} className="rounded-lg border border-warn/30 bg-warn/[0.07] p-2.5 text-[12px]">
               <div className="font-semibold text-amber-200">{i.message}</div>
-              <div className="mt-0.5 text-slate-300"><span className="text-amber-300">Fix:</span> {i.fix}</div>
+              <div className="mt-0.5 text-slate-300"><span className="text-amber-300">{t("Fix:")}</span> {i.fix}</div>
             </li>
           ))}
         </ul>
@@ -50,12 +52,12 @@ export function Mt5StatusCard({ showActions = true }: { showActions?: boolean })
       {showActions && mt5?.available && (
         <div className="mt-3 flex flex-wrap gap-2">
           <button className="btn-ghost px-3 py-1.5 text-xs" disabled={!!busy} onClick={() => run("rc", () => post("/api/mt5/reconnect"))}>
-            {busy === "rc" ? "Reconnecting…" : "↻ Reconnect"}
+            {busy === "rc" ? t("Reconnecting…") : t("↻ Reconnect")}
           </button>
           <button className="btn-ghost px-3 py-1.5 text-xs" data-cursor="Test" disabled={!ready || !!busy || acc?.trade_mode !== "DEMO"}
-            title={acc?.trade_mode !== "DEMO" ? "Test orders are DEMO-only" : "Places the minimum lot, then closes it"}
+            title={t(acc?.trade_mode !== "DEMO" ? "Test orders are DEMO-only" : "Places the minimum lot, then closes it")}
             onClick={() => run("test", () => post("/api/mt5/test-order", { instrument: "XAUUSD" }))}>
-            {busy === "test" ? "Placing & closing…" : "Send test order (min lot)"}
+            {busy === "test" ? t("Placing & closing…") : t("Send test order (min lot)")}
           </button>
         </div>
       )}
@@ -71,12 +73,13 @@ const KIND_STYLE: Record<string, string> = {
 
 /** Every MT5 request with retcode, ticket and fill price. */
 export function Mt5ExecutionLog() {
+  const t = useT();
   const log = useStore((s) => s.mt5Log);
   useEffect(() => { loadMt5Log().catch(() => undefined); }, []);
   return (
-    <Glass className="flex h-full min-h-0 flex-col p-4" title="MT5 execution log" glow="none">
+    <Glass className="flex h-full min-h-0 flex-col p-4" title={t("MT5 execution log")} glow="none">
       <div className="mt-2 min-h-0 flex-1 overflow-y-auto">
-        {!log.length && <p className="py-6 text-center text-sm text-slate-500">No MT5 requests yet. Orders, closes and SL moves appear here live.</p>}
+        {!log.length && <p className="py-6 text-center text-sm text-slate-500">{t("No MT5 requests yet. Orders, closes and SL moves appear here live.")}</p>}
         <table className="w-full text-[11.5px]">
           <tbody>
             <AnimatePresence initial={false}>

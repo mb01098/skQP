@@ -2,6 +2,7 @@ import { motion, useMotionValue, useSpring, useTransform, type MotionValue } fro
 import { useRef } from "react";
 import { useStore } from "../store/useStore";
 import type { ViewId } from "../lib/types";
+import { useT } from "../lib/i18n";
 
 export const DOCK_ITEMS: { id: ViewId | "support"; label: string; icon: string }[] = [
   { id: "constellation", label: "Constellation", icon: "✦" },
@@ -15,6 +16,8 @@ export const DOCK_ITEMS: { id: ViewId | "support"; label: string; icon: string }
 
 function DockIcon({ mouseX, item, active, onClick }: { mouseX: MotionValue<number>; item: (typeof DOCK_ITEMS)[number]; active: boolean; onClick: () => void }) {
   const ref = useRef<HTMLButtonElement>(null);
+  const t = useT();
+  const label = t(item.label);
   const dist = useTransform(mouseX, (v) => {
     const r = ref.current?.getBoundingClientRect();
     return r ? v - (r.left + r.width / 2) : 9999;
@@ -25,15 +28,15 @@ function DockIcon({ mouseX, item, active, onClick }: { mouseX: MotionValue<numbe
       ref={ref}
       style={{ width: size, height: size }}
       onClick={onClick}
-      data-cursor={item.label}
-      aria-label={item.label}
+      data-cursor={label}
+      aria-label={label}
       className={`group relative flex items-center justify-center rounded-2xl border text-xl ${
         active ? "border-cyan-neon/60 bg-cyan-500/15 shadow-glow" : "border-white/10 bg-white/[0.05] hover:bg-white/[0.09]"
       } ${item.id === "support" ? "text-pink-300" : ""}`}
     >
       <span className="pointer-events-none">{item.icon}</span>
       <span className="pointer-events-none absolute -top-8 whitespace-nowrap rounded-md bg-black/80 px-2 py-0.5 text-[10px] text-slate-200 opacity-0 transition-opacity group-hover:opacity-100">
-        {item.label}
+        {label}
       </span>
       {active && <motion.span layoutId="dock-dot" className="absolute -bottom-1.5 h-1 w-1 rounded-full bg-cyan-neon" />}
     </motion.button>
