@@ -3,7 +3,6 @@ import { motion } from "framer-motion";
 import { useStore } from "../store/useStore";
 import { Glass } from "../components/Glass";
 import { Mt5StatusCard } from "../components/Mt5Panels";
-import { SocialPills } from "../components/TopBar";
 import { api, post, put } from "../lib/api";
 import type { Params, Rules } from "../lib/types";
 import { useT } from "../lib/i18n";
@@ -237,8 +236,6 @@ function Display() {
         <Row label={t("2D low-power layout")} on={force2D} onClick={() => toggle("force2D")} />
         <button className="btn-ghost mt-2 w-full text-xs" onClick={() => set({ tourOpen: true })}>{t("Replay onboarding tour")}</button>
       </div>
-      <div className="label mt-4">{t("Support the creator (optional)")}</div>
-      <div className="mt-2"><SocialPills small /></div>
     </Glass>
   );
 }

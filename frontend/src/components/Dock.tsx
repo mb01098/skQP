@@ -4,14 +4,13 @@ import { useStore } from "../store/useStore";
 import type { ViewId } from "../lib/types";
 import { useT } from "../lib/i18n";
 
-export const DOCK_ITEMS: { id: ViewId | "support"; label: string; icon: string }[] = [
+export const DOCK_ITEMS: { id: ViewId; label: string; icon: string }[] = [
   { id: "constellation", label: "Constellation", icon: "✦" },
   { id: "chart", label: "Chart", icon: "📈" },
   { id: "signals", label: "Signals", icon: "⚡" },
   { id: "backtest", label: "Backtest", icon: "🧪" },
   { id: "journal", label: "Journal", icon: "📓" },
   { id: "settings", label: "Settings", icon: "⚙" },
-  { id: "support", label: "Support creator", icon: "❤" },
 ];
 
 function DockIcon({ mouseX, item, active, onClick }: { mouseX: MotionValue<number>; item: (typeof DOCK_ITEMS)[number]; active: boolean; onClick: () => void }) {
@@ -32,7 +31,7 @@ function DockIcon({ mouseX, item, active, onClick }: { mouseX: MotionValue<numbe
       aria-label={label}
       className={`group relative flex items-center justify-center rounded-2xl border text-xl ${
         active ? "border-cyan-neon/60 bg-cyan-500/15 shadow-glow" : "border-white/10 bg-white/[0.05] hover:bg-white/[0.09]"
-      } ${item.id === "support" ? "text-pink-300" : ""}`}
+      }`}
     >
       <span className="pointer-events-none">{item.icon}</span>
       <span className="pointer-events-none absolute -top-8 whitespace-nowrap rounded-md bg-black/80 px-2 py-0.5 text-[10px] text-slate-200 opacity-0 transition-opacity group-hover:opacity-100">
@@ -61,10 +60,7 @@ export function Dock() {
             mouseX={mouseX}
             item={it}
             active={view === it.id}
-            onClick={() => {
-              if (it.id === "support") useStore.getState().set({ supportOpen: true });
-              else setView(it.id as ViewId);
-            }}
+            onClick={() => setView(it.id)}
           />
         ))}
       </motion.nav>

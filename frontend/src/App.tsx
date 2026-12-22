@@ -3,14 +3,12 @@ import { lazy, Suspense, useEffect, useRef } from "react";
 import { useStore } from "./store/useStore";
 import { connectLive, loadCandles } from "./lib/live";
 import { useLenis } from "./lib/useLenis";
-import { Intro } from "./components/Intro";
 import { TopBar } from "./components/TopBar";
 import { Dock } from "./components/Dock";
 import { Footer } from "./components/Footer";
 import { Toasts } from "./components/Toasts";
 import { Confetti } from "./components/Confetti";
 import { CommandPalette } from "./components/CommandPalette";
-import { SupportModal } from "./components/SupportModal";
 import { Onboarding } from "./components/Onboarding";
 import { Cursor } from "./components/Cursor";
 import { AccountPanel } from "./components/AccountPanel";
@@ -93,7 +91,6 @@ function Desk() {
 }
 
 export default function App() {
-  const introDone = useStore((s) => s.introDone);
   const language = useStore((s) => s.language);
   useEffect(() => connectLive(), []);
   useEffect(() => {
@@ -101,11 +98,10 @@ export default function App() {
   }, [language]);
   return (
     <div className="h-full" lang={language === "te" ? "te" : "en"}>
-      {introDone ? <Desk /> : <Intro />}
+      <Desk />
       <Toasts />
       <Confetti />
       <CommandPalette />
-      <SupportModal />
       <Onboarding />
       <Cursor />
     </div>

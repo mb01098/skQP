@@ -1,5 +1,4 @@
 # QUANT PILOT
-**by Sumedh Kumar · SUMEDHHKUMAR.ai**
 
 A seven-agent AI trading desk that trades a **Liquidity Sweep** (stop-hunt reversal) strategy on **XAUUSD** and **BTCUSD**, with a 3D mission-control interface. It runs in **Demo Mode** by default: a synthetic market with realistic, planted liquidity sweeps, plus paper trading. You need no broker and no API key.
 
@@ -24,7 +23,7 @@ python run.py                                                                   
 
 Press `Ctrl+C` to stop both. To restart, run `python run.py` again.
 
-**Quick start:** press **Launch Desk**, then **Run Demo Scenario**. Watch the beams flow through the Constellation, and open **Chart** to see the sweep, the trade ladder and the "Why this trade?" checklist.
+**Quick start:** the app opens directly on **Agent Constellation**. Click **Run Demo Scenario** to watch the beams flow through the agents, then open **Chart** to see the sweep, the trade ladder and the "Why this trade?" checklist.
 
 ## Adding the Claude API key
 
@@ -67,7 +66,7 @@ backend/
   core/                 orchestrator, strategy, indicators, risk, paper_engine, mt5_client,
                         demo_data, backtest, db, models, events
 frontend/src/
-  components/ scenes/ views/ store/ lib/ config/social.ts
+  components/ scenes/ views/ store/ lib/
 tests/                  strategy, risk, schema, MT5 bridge (mocked), optional MT5 integration
 run.py                  one-command launcher
 ```
@@ -92,7 +91,6 @@ set QP_MT5_INTEGRATION=1 && .venv\Scripts\python -m pytest tests/test_mt5_integr
 - **New instrument:** add an `InstrumentSpec` in `core/indicators.py`, a demo profile in `core/demo_data.BASE`, and the symbol to `INSTRUMENTS` in `config.py`.
 - **New veto:** append a `Check` in `core/risk.evaluate`. It shows up in the Guardian trace, the Journal and the "Why this trade?" card.
 - **New strategy parameter:** add a field to `StrategyParams` and a slider entry in `PARAM_FIELDS` (`views/SettingsView.tsx`).
-- **Social links:** edit `frontend/src/config/social.ts` only.
 - **News calendar:** fill `news_hours_utc` in Settings, or feed it from a calendar API in `RiskRules`.
 
 ## Troubleshooting
@@ -104,6 +102,3 @@ set QP_MT5_INTEGRATION=1 && .venv\Scripts\python -m pytest tests/test_mt5_integr
 | Symbol not available | Choose the broker's name under **Settings → MT5 symbols**. |
 | Port already in use | Change `API_PORT` in `.env` (default 8765). Vite uses 5173. |
 | 3D looks slow | Turn on **Settings → Display → 2D low-power layout** (mobile and weak GPUs switch automatically). |
-
----
-Support the creator (optional, everything stays unlocked): [YouTube](https://www.youtube.com/@sumedhhkumar?sub_confirmation=1) · [Instagram](https://www.instagram.com/sumedhhkumar.ai/)

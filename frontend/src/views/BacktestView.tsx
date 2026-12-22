@@ -4,7 +4,6 @@ import { useStore } from "../store/useStore";
 import { Glass } from "../components/Glass";
 import { CountUp, EquityCurve } from "../components/Metrics";
 import { post } from "../lib/api";
-import { maybeSocialToast } from "../lib/live";
 import { usd } from "../lib/format";
 import type { BacktestResult, Instrument } from "../lib/types";
 import { useT } from "../lib/i18n";
@@ -49,7 +48,6 @@ export function BacktestView() {
       const r = await post<BacktestResult & { ok: boolean }>("/api/backtest", { instrument, days, seed });
       setRes(r);
       setReplay(0);
-      maybeSocialToast();
     } catch {
       /* toast shown by api() */
     } finally {

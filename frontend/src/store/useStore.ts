@@ -3,7 +3,7 @@ import type {
   AgentName, AgentResult, Candle, CycleSummary, Instrument, Kpis, Mt5Deal, Mt5Health, Mt5LogRow, Mt5Position,
   PaperPosition, Params, Rules, SessionInfo, Toast, ViewId,
 } from "../lib/types";
-import { safeStorage } from "../config/social";
+import { safeStorage } from "../lib/storage";
 
 const store = safeStorage();
 const persisted = (k: string, d: boolean) => {
@@ -22,7 +22,6 @@ export interface AgentLive {
 
 interface State {
   // shell
-  introDone: boolean;
   view: ViewId;
   beginner: boolean;
   sound: boolean;
@@ -35,7 +34,6 @@ interface State {
   confettiKey: number;
   mt5Pulse: number;
   tourOpen: boolean;
-  supportOpen: boolean;
   // data
   mode: string;
   dataSource: string;
@@ -82,7 +80,6 @@ const emptyAgents = () =>
 let toastId = 1;
 
 export const useStore = create<State>((set, get) => ({
-  introDone: false,
   view: "constellation",
   beginner: persisted("qp_beginner", true),
   sound: persisted("qp_sound", false),
@@ -95,7 +92,6 @@ export const useStore = create<State>((set, get) => ({
   confettiKey: 0,
   mt5Pulse: 0,
   tourOpen: false,
-  supportOpen: false,
   mode: "DEMO",
   dataSource: "demo",
   execution: "paper",

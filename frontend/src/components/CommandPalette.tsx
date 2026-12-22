@@ -2,7 +2,6 @@ import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useMemo, useState } from "react";
 import { useStore } from "../store/useStore";
 import { post } from "../lib/api";
-import { openSocial } from "../config/social";
 import { useT } from "../lib/i18n";
 
 interface Cmd { id: string; label: string; hint: string; run: () => void }
@@ -33,8 +32,6 @@ export function CommandPalette() {
       { id: "2d", label: "Toggle 2D (low-power) mode", hint: "Display", run: () => st().toggle("force2D") },
       { id: "tour", label: "Replay onboarding tour", hint: "Help", run: () => st().set({ tourOpen: true }) },
       { id: "review", label: "Generate AI daily review", hint: "Journal", run: () => void post("/api/review", {}) },
-      { id: "yt", label: "Subscribe on YouTube", hint: "Support", run: () => openSocial("youtube") },
-      { id: "ig", label: "Follow on Instagram", hint: "Support", run: () => openSocial("instagram") },
     ];
   }, []);
 

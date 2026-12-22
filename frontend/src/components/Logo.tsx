@@ -1,5 +1,3 @@
-import { SOCIAL } from "../config/social";
-
 /** Animated orbiting-ring "pilot" mark. */
 export function LogoMark({ size = 36, spin = true }: { size?: number; spin?: boolean }) {
   return (
@@ -40,9 +38,6 @@ export function Wordmark({ compact = false }: { compact?: boolean }) {
       <LogoMark size={compact ? 30 : 40} />
       <div className="leading-none">
         <div className={`font-display font-bold tracking-[0.18em] grad-text ${compact ? "text-[15px]" : "text-xl"}`}>QUANT PILOT</div>
-        <div className={`text-slate-400 ${compact ? "text-[9.5px] mt-1" : "text-xs mt-1.5"}`}>
-          by {SOCIAL.creator} · {SOCIAL.brand}
-        </div>
       </div>
     </div>
   );

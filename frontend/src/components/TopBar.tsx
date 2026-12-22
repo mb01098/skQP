@@ -1,7 +1,5 @@
 import { motion } from "framer-motion";
 import { Wordmark } from "./Logo";
-import { Magnetic } from "./Magnetic";
-import { SOCIAL, openSocial } from "../config/social";
 import { useStore } from "../store/useStore";
 import { post } from "../lib/api";
 import { useT } from "../lib/i18n";
@@ -49,29 +47,6 @@ export function SessionBadge() {
   );
 }
 
-export function SocialPills({ small = false }: { small?: boolean }) {
-  return (
-    <div className="flex items-center gap-2">
-      <Magnetic
-        cursor="Subscribe"
-        onClick={() => openSocial("youtube")}
-        className={`btn rounded-full border border-red-500/50 bg-red-600/15 text-red-100 shadow-[0_0_18px_rgba(239,68,68,.45)] hover:bg-red-600/30 ${small ? "px-3 py-1 text-xs" : "px-3.5 py-1.5 text-xs"}`}
-      >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="currentColor" aria-hidden><path d="M23 7.2a3 3 0 0 0-2.1-2.1C19 4.6 12 4.6 12 4.6s-7 0-8.9.5A3 3 0 0 0 1 7.2 31 31 0 0 0 .5 12a31 31 0 0 0 .5 4.8 3 3 0 0 0 2.1 2.1c1.9.5 8.9.5 8.9.5s7 0 8.9-.5a3 3 0 0 0 2.1-2.1 31 31 0 0 0 .5-4.8 31 31 0 0 0-.5-4.8ZM9.7 15.1V8.9L15.5 12l-5.8 3.1Z" /></svg>
-        {SOCIAL.youtube.label}
-      </Magnetic>
-      <Magnetic
-        cursor="Follow"
-        onClick={() => openSocial("instagram")}
-        className={`btn rounded-full bg-gradient-to-r from-pink-500/80 via-fuchsia-500/80 to-violet-600/80 text-white shadow-[0_0_18px_rgba(217,70,239,.45)] hover:brightness-110 ${small ? "px-3 py-1 text-xs" : "px-3.5 py-1.5 text-xs"}`}
-      >
-        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" aria-hidden><rect x="3" y="3" width="18" height="18" rx="5" /><circle cx="12" cy="12" r="4" /><circle cx="17.5" cy="6.5" r="1" fill="currentColor" /></svg>
-        {SOCIAL.instagram.label}
-      </Magnetic>
-    </div>
-  );
-}
-
 export function TopBar() {
   const { beginner, sound, toggle, set, wsConnected, dataSource } = useStore();
   const { language, setLanguage } = useStore();
@@ -101,7 +76,6 @@ export function TopBar() {
         >
           ▶ {t("Run Demo Scenario")}
         </motion.button>
-        <div className="hidden xl:block"><SocialPills small /></div>
         <button onClick={() => toggle("beginner")} data-cursor="Toggle" className="btn-ghost px-2.5 py-1.5 text-xs">
           <span className={beginner ? "text-cyan-200" : "text-slate-500"}>{t("Beginner")}</span>
           <span className="text-slate-600">/</span>

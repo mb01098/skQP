@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from "framer-motion";
 import { useEffect, useState } from "react";
 import { useStore } from "../store/useStore";
-import { safeStorage } from "../config/social";
+import { safeStorage } from "../lib/storage";
 import { useT } from "../lib/i18n";
 
 const STEPS = [

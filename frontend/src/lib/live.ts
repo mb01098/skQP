@@ -2,7 +2,6 @@ import { useStore } from "../store/useStore";
 import { api } from "./api";
 import { play } from "./sound";
 import type { AgentResult, Candle, CycleSummary, Instrument, Kpis, Mt5Deal, Mt5Health, Mt5LogRow, Mt5Position, SessionInfo } from "./types";
-import { SOCIAL_TOAST_KEY, safeStorage } from "../config/social";
 
 const S = () => useStore.getState();
 
@@ -30,15 +29,6 @@ export async function loadMt5Log(): Promise<void> {
   const d = await api<{ log: Mt5LogRow[] }>("/api/mt5/log?limit=80");
   S().set({ mt5Log: d.log });
 }
-
-function maybeSocialToast(): void {
-  const st = safeStorage();
-  if (st?.getItem(SOCIAL_TOAST_KEY)) return;
-  st?.setItem(SOCIAL_TOAST_KEY, "1");
-  window.setTimeout(() => S().pushToast({ level: "info", title: "Enjoying QUANT PILOT?",
-    message: "Support the creator: Subscribe on YouTube or Follow on Instagram (top bar). Totally optional." }), 2500);
-}
-export { maybeSocialToast };
 
 type Msg = { type: string; data: any; ts: number };
 
@@ -69,7 +59,6 @@ function handle(msg: Msg): void {
     case "trade_placed":
       play("trade");
       if (d.venue === "mt5") s.set({ mt5Pulse: s.mt5Pulse + 1 });
-      maybeSocialToast();
       break;
     case "position_event":
       if (d.type === "tp1" || d.type === "tp2") {
