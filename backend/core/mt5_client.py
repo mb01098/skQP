@@ -18,6 +18,7 @@ import time
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Callable, Optional
+from zoneinfo import ZoneInfo
 
 from .db import Database
 from .risk import normalize_volume
@@ -74,6 +75,21 @@ class OrderResult:
         return self.__dict__.copy()
 
 
+_STOCK_PATH = ("STOCK", "SHARE", "EQUIT", "NASDAQ", "NYSE")
+
+
+def symbol_matches(instrument: str, name: str, path: str = "") -> bool:
+    """True when a broker symbol really is the instrument (e.g. 'GOLD' can be Barrick Gold stock)."""
+    n = name.upper()
+    if any(w in path.upper() for w in _STOCK_PATH):
+        return False
+    if instrument == "XAUUSD":
+        return ("XAU" in n and "USD" in n) or n.startswith("GOLD")
+    if instrument == "BTCUSD":
+        return "BTC" in n and "USD" in n
+    return False
+
+
 def _load_mt5() -> Any:
     if sys.platform != "win32":
         return None
@@ -92,6 +108,7 @@ class MT5Bridge:
 
     def __init__(self, db: Database, *, login: int, password: str, server: str, path: str, magic: int,
                  deviation: int = 20, mt5_module: Any = None, allow_live_env: bool = False,
+                 server_tz: str = "UTC",
                  on_event: Optional[Callable[[str, dict], None]] = None) -> None:
         self.db = db
         self._login, self._password, self._server, self._path = login, password, server, path
@@ -99,6 +116,7 @@ class MT5Bridge:
         self.deviation = deviation
         self.mt5 = mt5_module if mt5_module is not None else _load_mt5()
         self.allow_live_env = allow_live_env
+        self.server_tz = ZoneInfo(server_tz)
         self.live_unlocked = False
         self.on_event = on_event or (lambda kind, payload: None)
         self._lock = threading.RLock()
@@ -217,8 +235,18 @@ class MT5Bridge:
                                    "fix": f"In MT5 use File > Login to Trade Account with {self._login} on {self._server} "
                                           "(check the password and that the server is listed), or set MT5_LOGIN / MT5_SERVER in .env "
                                           "to the account you want, then press Reconnect. Orders stay blocked until they match."})
+            ahead = self._clock_ahead_s()
+            if ahead > 600:
+                issues.append({"code": "clock", "message": f"Broker clock does not match MT5_SERVER_TZ={self.server_tz.key} (quotes are {ahead / 3600:.1f}h in the future).",
+                               "fix": "Set MT5_SERVER_TZ in .env to your broker's server time zone, then restart. Orders stay blocked until it matches."})
             syms: dict[str, bool] = {}
             for inst, sym in self.symbol_map.items():
+                wrong = self.symbol_error(inst)
+                if wrong:
+                    syms[inst] = False
+                    issues.append({"code": f"symbol_{inst}", "message": wrong,
+                                   "fix": f"{wrong} Choose the right symbol in Settings > MT5 symbols, or ignore this if your broker does not offer {inst}."})
+                    continue
                 ok = bool(self.mt5.symbol_select(sym, True))
                 syms[inst] = ok
                 if not ok:
@@ -231,7 +259,7 @@ class MT5Bridge:
     def is_ready(self) -> bool:
         h = self.last_health
         return bool(h.get("connected")) and not any(
-            i["code"] in ("algo", "account_trade", "terminal", "account_mismatch") for i in h.get("issues", []))
+            i["code"] in ("algo", "account_trade", "terminal", "account_mismatch", "clock") for i in h.get("issues", []))
 
     def account_mode(self) -> Optional[str]:
         return (self.last_health.get("account") or {}).get("trade_mode")
@@ -242,9 +270,9 @@ class MT5Bridge:
         if not self.connected:
             return {"XAUUSD": [], "BTCUSD": []}
         with self._lock:
-            names = [s.name for s in (self.mt5.symbols_get() or [])]
-        xau = [n for n in names if "XAU" in n.upper() and "USD" in n.upper() or n.upper().startswith("GOLD")]
-        btc = [n for n in names if "BTC" in n.upper() and "USD" in n.upper()]
+            symbols = [(s.name, getattr(s, "path", "") or "") for s in (self.mt5.symbols_get() or [])]
+        xau = [n for n, path in symbols if symbol_matches("XAUUSD", n, path)]
+        btc = [n for n, path in symbols if symbol_matches("BTCUSD", n, path)]
         key = lambda n: (len(n), n)  # noqa: E731 - shortest (canonical) names first
         return {"XAUUSD": sorted(xau, key=key)[:12], "BTCUSD": sorted(btc, key=key)[:12]}
 
@@ -255,8 +283,59 @@ class MT5Bridge:
     def sym(self, instrument: str) -> str:
         return self.symbol_map.get(instrument, instrument)
 
+    def symbol_error(self, instrument: str, name: Optional[str] = None) -> Optional[str]:
+        """Why the mapped (or proposed) broker symbol must not be traded as ``instrument``; None if fine."""
+        name = name or self.sym(instrument)
+        with self._lock:
+            info = self.mt5.symbol_info(name) if self.connected else None
+        if symbol_matches(instrument, name, getattr(info, "path", "") or ""):
+            return None
+        desc = getattr(info, "description", "") or ""
+        return f"{instrument} is mapped to '{name}'{f' ({desc})' if desc else ''}, which is not {instrument}. It is blocked."
+
+    # ================================================================ broker clock
+    def to_utc(self, ts: float) -> int:
+        """MT5 stamps times with the broker's wall clock; convert to a real UTC unix timestamp."""
+        wall = datetime.fromtimestamp(int(ts), tz=timezone.utc).replace(tzinfo=self.server_tz)
+        return int(wall.timestamp())
+
+    def _clock_ahead_s(self) -> float:
+        """How far the newest quote lies in the future (>0 means MT5_SERVER_TZ is wrong). Old quotes prove nothing."""
+        ticks = [self.mt5.symbol_info_tick(s) for s in self.symbol_map.values()]
+        return max((self.to_utc(t.time) - time.time() for t in ticks if t is not None and getattr(t, "time", 0)), default=0.0)
+
+    def _candles(self, arr: Any, point: Optional[float] = None) -> list[dict]:
+        out: list[dict] = []
+        for r in arr:
+            t = self.to_utc(r["time"])
+            if out and t <= out[-1]["time"]:
+                continue  # repeated hour when the broker clock goes back
+            c = {"time": t, "open": float(r["open"]), "high": float(r["high"]), "low": float(r["low"]),
+                 "close": float(r["close"]), "volume": float(r["tick_volume"])}
+            if point is not None:
+                c["spread"] = float(r["spread"]) * point  # in price units
+            out.append(c)
+        return out
+
+    def history(self, instrument: str, days: int) -> list[dict]:
+        """Closed 5M candles for the last ``days`` days, each with the broker's recorded spread."""
+        if not self.connected or self.symbol_error(instrument):
+            return []
+        with self._lock:
+            sym = self.sym(instrument)
+            self.mt5.symbol_select(sym, True)
+            info = self.mt5.symbol_info(sym)
+            arr = self.mt5.copy_rates_from_pos(sym, self.mt5.TIMEFRAME_M5, 1, days * 288)
+        if arr is None or info is None:
+            return []
+        candles = self._candles(arr, info.point)
+        since = time.time() - days * 86400
+        return [c for c in candles if c["time"] >= since]
+
     def rates(self, instrument: str, timeframe: str = "M5", count: int = 2500) -> list[dict]:
-        """Closed candles (the forming bar is excluded)."""
+        """Closed candles in UTC (the forming bar is excluded). Empty if the mapped symbol is the wrong product."""
+        if self.symbol_error(instrument):
+            return []
         with self._lock:
             tf = getattr(self.mt5, f"TIMEFRAME_{timeframe}")
             sym = self.sym(instrument)
@@ -264,8 +343,7 @@ class MT5Bridge:
             arr = self.mt5.copy_rates_from_pos(sym, tf, 1, count)
         if arr is None:
             return []
-        return [{"time": int(r["time"]), "open": float(r["open"]), "high": float(r["high"]), "low": float(r["low"]),
-                 "close": float(r["close"]), "volume": float(r["tick_volume"])} for r in arr]
+        return self._candles(arr)
 
     def symbol_snapshot(self, instrument: str) -> Optional[dict]:
         with self._lock:
@@ -359,6 +437,10 @@ class MT5Bridge:
         sym = self.sym(instrument)
         if not self.available or not self.connected:
             return OrderResult(False, "MT5 is not connected.", symbol=sym)
+        wrong = self.symbol_error(instrument)
+        if wrong:
+            self._emit_log("refused", sym, None, None, None, volume, wrong)
+            return OrderResult(False, wrong, symbol=sym)
         mode = self.account_mode()
         if mode != "DEMO" and not (self.allow_live_env and self.live_unlocked):
             msg = (f"Refused: account is {mode or 'UNKNOWN'}, and QUANT PILOT is in DEMO ACCOUNT ONLY mode. "
@@ -508,11 +590,11 @@ class MT5Bridge:
             deals = self.mt5.history_deals_get(now - timedelta(days=days), now) or []
         pos_out = [{"ticket": p.ticket, "symbol": p.symbol, "type": "BUY" if p.type == 0 else "SELL", "volume": p.volume,
                     "price_open": p.price_open, "price_current": p.price_current, "sl": p.sl, "tp": p.tp,
-                    "profit": p.profit, "magic": p.magic, "comment": p.comment, "time": p.time,
+                    "profit": p.profit, "magic": p.magic, "comment": p.comment, "time": self.to_utc(p.time),
                     "quantpilot": p.magic == self.magic} for p in positions]
         deal_out = [{"ticket": d.ticket, "position_id": d.position_id, "symbol": d.symbol,
                      "type": "BUY" if d.type == 0 else "SELL", "entry": {0: "IN", 1: "OUT", 2: "INOUT", 3: "OUT_BY"}.get(d.entry, "?"),
-                     "volume": d.volume, "price": d.price, "profit": d.profit, "time": d.time, "magic": d.magic,
+                     "volume": d.volume, "price": d.price, "profit": d.profit, "time": self.to_utc(d.time), "magic": d.magic,
                      "comment": d.comment, "quantpilot": d.magic == self.magic}
                     for d in deals if getattr(d, "symbol", "")]
         deal_out.sort(key=lambda d: d["time"], reverse=True)
@@ -527,6 +609,9 @@ class MT5Bridge:
         """Place the minimum lot on a DEMO account, wait, then close it so it appears in Trade and History."""
         if self.account_mode() != "DEMO":
             return {"ok": False, "message": "Test orders are only allowed on a DEMO account."}
+        wrong = self.symbol_error(instrument)
+        if wrong:
+            return {"ok": False, "message": wrong}
         sym = self.sym(instrument)
         with self._lock:
             info = self.mt5.symbol_info(sym)

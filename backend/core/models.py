@@ -49,6 +49,7 @@ class Setup(BaseModel):
     sweep_extreme: float
     extension_depth: float  # pips for XAU, percent for BTC
     extension_unit: Literal["pips", "pct"]
+    distance_scale: float = 1.0  # volatility multiplier applied to the depth limits and SL buffer
     displacement_ratio: float  # body / average body
     volume_spike: bool
     entry_price: float

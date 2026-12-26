@@ -9,7 +9,7 @@ from typing import Callable, Optional
 
 from ..agents.analyst import mock_decision
 from .demo_data import DemoMarket
-from .indicators import to_frame
+from .indicators import SPECS, to_frame
 from .paper_engine import PaperEngine
 from .risk import GuardianState, RiskRules, evaluate
 from .strategy import StrategyParams, detect_at, map_liquidity
@@ -27,7 +27,10 @@ def run_backtest(
     seed: int = 42,
     progress: Optional[Callable[[float], None]] = None,
 ) -> dict:
-    """Run a full backtest and return stats, equity curve, trade markers and monthly returns."""
+    """Run a full backtest and return stats, equity curve, trade markers and monthly returns.
+
+    Candles may carry a ``spread`` (price units, from MT5 history); it is then charged on every entry.
+    """
     t0 = time.time()
     if candles is None:
         market = DemoMarket(instrument, seed=seed, history_days=days, max_candles=days * 288 + 2000)
@@ -38,6 +41,10 @@ def run_backtest(
     engine.equity_curve = []
     gs = GuardianState(day_start_equity=starting_balance)
     typical_spread = 25.0 if instrument == "XAUUSD" else 1800.0
+    point = SPECS[instrument].point
+    spreads = {int(c["time"]): c["spread"] for c in candles if "spread" in c}
+    # MT5 stores each bar's lowest spread, so never assume better than the typical one
+    usual = sorted(spreads.values())[len(spreads) // 2] if spreads else 0.0
     levels: list = []
     markers: list[dict] = []
     decisions = {"taken": 0, "vetoed": 0, "skipped": 0}
@@ -59,9 +66,10 @@ def run_backtest(
             levels = map_liquidity(df.iloc[max(0, i - 600) : i - params.confirm_candles], instrument, params)
         for setup in detect_at(df, i, levels, instrument, params):
             dec = mock_decision(setup)
+            cost = max(spreads.get(ts, usual), usual)
             checks, vol, _ = evaluate(
                 rules, gs, instrument=instrument, direction=setup.direction, entry=setup.entry_price, stop=setup.stop_loss,
-                tp1=setup.take_profit_1, confidence=dec.confidence_score, session=setup.session, spread_points=typical_spread,
+                tp1=setup.take_profit_1, confidence=dec.confidence_score, session=setup.session, spread_points=cost / point if spreads else typical_spread,
                 equity=engine.equity(), open_trades=len(engine.positions), signal_id=setup.signal_id,
                 level_key=f"{instrument}:{setup.level.name}", candle_hour_utc=datetime.fromtimestamp(ts, tz=timezone.utc).hour,
                 analyst_bias=dec.bias, now=float(ts),
@@ -75,7 +83,7 @@ def run_backtest(
                 continue
             gs.recent_signals[f"{instrument}:{setup.level.name}"] = float(ts)
             engine.open(signal_id=setup.signal_id, instrument=instrument, direction=setup.direction, volume=vol,
-                        price=setup.entry_price, sl=setup.stop_loss, tp1=setup.take_profit_1, tp2=setup.take_profit_2, ts=ts)
+                        price=setup.entry_price + (cost if setup.direction == "LONG" else -cost), sl=setup.stop_loss, tp1=setup.take_profit_1, tp2=setup.take_profit_2, ts=ts)
             decisions["taken"] += 1
             markers.append({"time": ts, "type": "entry", "direction": setup.direction, "price": setup.entry_price, "level": setup.level.name})
         if i % 12 == 0:
@@ -105,7 +113,7 @@ def run_backtest(
 
     final = engine.equity()
     return {
-        "instrument": instrument, "days": days, "candles": n, "elapsed_s": round(time.time() - t0, 2),
+        "instrument": instrument, "days": days, "candles": n, "spread_charged": bool(spreads), "elapsed_s": round(time.time() - t0, 2),
         "stats": {
             "trades": len(trades), "win_rate": round(len([p for p in pnls if p > 0]) / len(pnls) * 100, 1) if pnls else 0.0,
             "profit_factor": round(gross_win / gross_loss, 2) if gross_loss else (round(gross_win, 2) if gross_win else 0.0),

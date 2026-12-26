@@ -56,6 +56,7 @@ class Services:
         self.mt5 = MT5Bridge(self.db, login=settings.mt5_login, password=settings.mt5_password, server=settings.mt5_server,
                              path=settings.mt5_path, magic=settings.mt5_magic, deviation=settings.mt5_deviation,
                              mt5_module=mt5_module, allow_live_env=settings.mt5_mode == "live",
+                             server_tz=settings.mt5_server_tz,
                              on_event=lambda kind, payload: self.hub.emit(kind, payload))
         self.analyst = AnalystAgent(settings.anthropic_api_key, settings.anthropic_model, settings.analyst_timeout_s)
         self.agents = [ScoutAgent(), CartographerAgent(), HunterAgent(), self.analyst, GuardianAgent(),

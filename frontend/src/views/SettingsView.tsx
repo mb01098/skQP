@@ -38,6 +38,7 @@ const PARAM_FIELDS: { k: keyof Params; label: string; tip: string; min: number; 
   { k: "displacement_mult", label: "Displacement × avg body", tip: "The confirmation candle's body must be at least this many times the 20-candle average.", min: 1, max: 4, step: 0.1, basic: true },
   { k: "confirm_candles", label: "Close back inside within (candles)", tip: "The displacement close must happen within this many candles of the sweep.", min: 1, max: 6, step: 1 },
   { k: "xau_sl_buffer_pips", label: "XAU SL buffer (pips)", tip: "Extra distance beyond the wick extreme for the stop.", min: 0, max: 20, step: 1 },
+  { k: "xau_ref_range", label: "XAU normal candle range ($)", tip: "XAU sweep depths and SL buffer widen when the average 5M candle is larger than this. 0 turns scaling off.", min: 0, max: 10, step: 0.05 },
   { k: "btc_sl_buffer_pct", label: "BTC SL buffer (%)", tip: "Extra distance beyond the wick extreme for the stop.", min: 0, max: 0.5, step: 0.01 },
   { k: "tp1_rr", label: "TP1 RR", tip: "TP1 distance as a multiple of risk. Must be at or above the Guardian's minimum RR.", min: 1, max: 5, step: 0.1, basic: true },
   { k: "tp2_min_rr", label: "TP2 minimum RR", tip: "TP2 targets the next liquidity pool at least this many R away.", min: 2, max: 8, step: 0.1 },
@@ -46,7 +47,7 @@ const PARAM_FIELDS: { k: keyof Params; label: string; tip: string; min: number; 
 function ModeSwitch() {
   const t = useT();
   const { dataSource, execution, mt5 } = useStore();
-  const ready = !!mt5?.connected && !(mt5?.issues ?? []).some((i) => ["algo", "account_trade", "terminal", "account_mismatch"].includes(i.code));
+  const ready = !!mt5?.connected && !(mt5?.issues ?? []).some((i) => ["algo", "account_trade", "terminal", "account_mismatch", "clock"].includes(i.code));
   const setMode = async (body: Record<string, string>) => {
     const r = await post<{ ok: boolean; message?: string }>("/api/mode", body);
     useStore.getState().pushToast({ level: r.ok ? "success" : "warning", title: t(r.ok ? "Mode updated" : "Mode unchanged"), message: r.message ?? t("The desk switched modes.") });
@@ -88,7 +89,8 @@ function Mt5Config() {
       .then((d) => { setCands(d.candidates); setMap(d.mapping); }).catch(() => undefined);
   }, [mt5?.connected]);
   const saveMap = async () => {
-    await put("/api/mt5/symbols", { mapping: map });
+    const r = await put<{ ok: boolean; message: string }>("/api/mt5/symbols", { mapping: map });
+    if (!r.ok) return useStore.getState().pushToast({ level: "warning", title: t("Wrong symbol blocked"), message: r.message });
     useStore.getState().pushToast({ level: "success", title: "Symbol mapping saved", message: `XAUUSD → ${map.XAUUSD}, BTCUSD → ${map.BTCUSD}` });
   };
   const live = async (enable: boolean) => {

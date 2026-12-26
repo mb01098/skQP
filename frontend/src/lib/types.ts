@@ -112,7 +112,7 @@ export interface Rules {
 export interface Params {
   xau_min_depth_pips: number; xau_max_depth_pips: number; btc_min_depth_pct: number; btc_max_depth_pct: number;
   displacement_mult: number; confirm_candles: number; xau_sl_buffer_pips: number; btc_sl_buffer_pct: number;
-  tp1_rr: number; tp2_min_rr: number; body_lookback: number; volume_spike_mult: number; eq_tolerance_pips: number; eq_tolerance_pct: number;
+  tp1_rr: number; tp2_min_rr: number; body_lookback: number; volume_spike_mult: number; eq_tolerance_pips: number; eq_tolerance_pct: number; xau_ref_range: number;
 }
 
 export interface Toast { id: number; level: "success" | "info" | "warning" | "error"; title: string; message: string }
@@ -122,7 +122,7 @@ export interface JournalRow {
 }
 
 export interface BacktestResult {
-  instrument: Instrument; days: number; candles: number; elapsed_s: number;
+  instrument: Instrument; days: number; candles: number; elapsed_s: number; source: "demo" | "mt5"; spread_charged: boolean;
   stats: { trades: number; win_rate: number; profit_factor: number; max_drawdown_pct: number; net_pnl: number; return_pct: number;
     avg_win: number; avg_loss: number; expectancy: number; final_equity: number; starting_balance: number };
   decisions: { taken: number; vetoed: number; skipped: number };

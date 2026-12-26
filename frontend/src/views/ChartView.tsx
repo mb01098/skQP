@@ -68,9 +68,9 @@ function LiveChart() {
   }, [instrument]);
 
   useEffect(() => {
-    if (!series.current || !candles?.length) return;
+    if (!series.current || !candles) return;
     series.current.setData(candles.map((c) => ({ time: c.time as UTCTimestamp, open: c.open, high: c.high, low: c.low, close: c.close })));
-    if (fitted.current !== instrument) {
+    if (candles.length && fitted.current !== instrument) {
       chart.current?.timeScale().setVisibleLogicalRange({ from: candles.length - 140, to: candles.length + 8 });
       fitted.current = instrument;
     }

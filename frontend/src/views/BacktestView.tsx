@@ -35,6 +35,9 @@ export function BacktestView() {
   const [instrument, setInstrument] = useState<Instrument>("XAUUSD");
   const [days, setDays] = useState(45);
   const [seed, setSeed] = useState(42);
+  const mt5On = useStore((s) => !!s.mt5?.connected);
+  const [picked, setPicked] = useState<"demo" | "mt5" | null>(null);
+  const source = mt5On ? picked ?? "mt5" : "demo"; // real prices by default whenever MT5 is connected
   const [running, setRunning] = useState(false);
   const [res, setRes] = useState<BacktestResult | null>(null);
   const [replay, setReplay] = useState(0);
@@ -45,7 +48,11 @@ export function BacktestView() {
     setRunning(true);
     useStore.getState().set({ backtestProgress: 0 });
     try {
-      const r = await post<BacktestResult & { ok: boolean }>("/api/backtest", { instrument, days, seed });
+      const r = await post<BacktestResult & { ok: boolean; message?: string }>("/api/backtest", { instrument, days, seed, source });
+      if (!r.ok) {
+        useStore.getState().pushToast({ level: "warning", title: t("Backtest not run"), message: r.message ?? "" });
+        return;
+      }
       setRes(r);
       setReplay(0);
     } catch {
@@ -86,11 +93,20 @@ export function BacktestView() {
               ))}
             </div>
           </div>
+          <div>
+            <div className="label mb-1">{t("Prices")}</div>
+            <div className="flex gap-1.5">
+              {(["mt5", "demo"] as const).map((x) => (
+                <button key={x} onClick={() => setPicked(x)} disabled={x === "mt5" && !mt5On}
+                  className={`rounded-lg px-3 py-1.5 text-xs disabled:opacity-40 ${source === x ? "bg-violet-500/20 text-white shadow-violet" : "btn-ghost"}`}>{t(x === "mt5" ? "Real (MT5)" : "Synthetic")}</button>
+              ))}
+            </div>
+          </div>
           <label className="w-56">
             <div className="label mb-1">{t("Days of history:")} <span className="num text-white">{days}</span></div>
             <input type="range" min={15} max={120} value={days} onChange={(e) => setDays(Number(e.target.value))} className="w-full accent-violet-400" />
           </label>
-          {!beginner && (
+          {!beginner && source === "demo" && (
             <label className="w-28">
               <div className="label mb-1">{t("Seed")}</div>
               <input className="input py-1.5" type="number" value={seed} onChange={(e) => setSeed(Number(e.target.value))} />
@@ -103,6 +119,7 @@ export function BacktestView() {
             </div>
           )}
         </div>
+        {source === "demo" && <p className="mt-3 text-[11.5px] text-rose-300">{t("Synthetic prices contain planted winning sweeps. These results say nothing about real profit.")}</p>}
         <p className="mt-3 text-[11.5px] text-amber-200/80">{t("Backtests on synthetic or historical data do not guarantee future results. The Analyst uses rule-based scoring here for reproducibility.")}</p>
       </Glass>
 
@@ -128,7 +145,7 @@ export function BacktestView() {
               </motion.div>
             ))}
           </div>
-          <Glass className="p-4" title={`${t("Equity replay")} · ${res.instrument} · ${res.days} ${t("days")} · ${res.candles.toLocaleString()} ${t("candles")}`}
+          <Glass className="p-4" title={`${t("Equity replay")} · ${t(res.source === "mt5" ? "Real (MT5)" : "Synthetic")} · ${res.instrument} · ${res.days} ${t("days")} · ${res.candles.toLocaleString()} ${t("candles")}`}
             right={<button onClick={() => setRes({ ...res })} className="btn-ghost px-3 py-1 text-xs">↺ {t("Replay")}</button>}>
             <div className="mt-3"><EquityCurve points={shown} markers={markers} color="auto" height={220} /></div>
             <div className="mt-2 flex gap-4 text-[11px] text-slate-400">

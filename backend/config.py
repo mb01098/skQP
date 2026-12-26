@@ -53,6 +53,9 @@ class Settings:
     mt5_magic: int = field(default_factory=lambda: _int("MT5_MAGIC", 20260101))
     mt5_deviation: int = field(default_factory=lambda: _int("MT5_DEVIATION", 20))
 
+    # Clock the broker stamps candles with; most MT5 brokers run on EET/EEST (UTC+2/+3)
+    mt5_server_tz: str = field(default_factory=lambda: os.getenv("MT5_SERVER_TZ", "Europe/Athens").strip() or "Europe/Athens")
+
     demo_cycle_seconds: float = field(default_factory=lambda: _float("DEMO_CYCLE_SECONDS", 3.0))
     starting_balance: float = field(default_factory=lambda: _float("PAPER_STARTING_BALANCE", 10000.0))
     db_path: str = field(default_factory=lambda: os.getenv("DB_PATH", str(ROOT_DIR / "backend" / "quantpilot.db")))

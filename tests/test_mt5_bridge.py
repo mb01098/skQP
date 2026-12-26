@@ -142,3 +142,50 @@ def test_unavailable_module(tmp_db):
     b.mt5 = None
     assert not b.connect()
     assert b.health()["issues"][0]["code"] == "unavailable"
+
+
+def test_broker_clock_converted_to_utc_in_winter_and_summer(tmp_db):
+    from datetime import datetime, timezone
+
+    b = _bridge(tmp_db, FakeMT5(), server_tz="Europe/Athens")
+    ts = lambda *a: int(datetime(*a, tzinfo=timezone.utc).timestamp())  # noqa: E731
+    assert b.to_utc(ts(2026, 1, 15, 10)) == ts(2026, 1, 15, 8)
+    assert b.to_utc(ts(2026, 7, 15, 10)) == ts(2026, 7, 15, 7)
+
+
+def test_wrong_broker_clock_blocks_orders(tmp_db):
+    import time
+
+    mt5 = FakeMT5()
+    mt5.symbol_info_tick = lambda sym: SimpleNamespace(bid=2650.0, ask=2650.2, time=int(time.time()) + 7200)  # UTC+2 broker
+    b = _bridge(tmp_db, mt5, server_tz="UTC")
+    assert any(i["code"] == "clock" for i in b.last_health["issues"]) and not b.is_ready()
+
+
+def test_rates_are_utc_and_history_has_spread(tmp_db):
+    import time
+
+    mt5 = FakeMT5()
+    now = int(time.time()) // 300 * 300
+    bars = [{"time": now - (5 - i) * 300, "open": 1.0, "high": 2.0, "low": 0.5, "close": 1.5, "tick_volume": 9, "spread": 12} for i in range(5)]
+    mt5.copy_rates_from_pos = lambda sym, tf, start, n: bars[-n:]
+    b = _bridge(tmp_db, mt5)
+    assert [c["time"] for c in b.rates("XAUUSD", "M5", 5)] == [x["time"] for x in bars]
+    assert abs(b.history("XAUUSD", 1)[0]["spread"] - 0.12) < 1e-9
+
+
+def test_stock_symbols_are_never_traded_as_gold_or_bitcoin(tmp_db):
+    from backend.core.mt5_client import symbol_matches
+
+    assert symbol_matches("XAUUSD", "XAUUSDm", "Metals\\XAUUSDm") and symbol_matches("XAUUSD", "GOLD", "Metals\\GOLD")
+    assert not symbol_matches("XAUUSD", "GOLD", "Nasdaq\\Stock\\GOLD")  # Barrick Gold
+    assert not symbol_matches("BTCUSD", "MU", "Nasdaq\\Stock\\MU")
+    mt5 = FakeMT5()
+    b = _bridge(tmp_db, mt5)
+    b.set_symbol_map({"BTCUSD": "MU"})
+    h = b.health()
+    assert h["symbols"]["BTCUSD"] is False and b.is_ready()  # gold keeps working
+    res = b.place_order(signal_id="x", instrument="BTCUSD", direction="LONG", volume=0.1, sl=2640.0, tp1=2670.0, tp2=2680.0, cooldown_s=0)
+    assert not res.ok and "MU" in res.message
+    assert not b.send_test_order("BTCUSD", 0)["ok"]
+    assert b.rates("BTCUSD") == [] and mt5.sent == []

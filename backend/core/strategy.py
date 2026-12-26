@@ -5,6 +5,7 @@ unit tests share exactly the same rules.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import asdict, dataclass
 from datetime import timedelta
 
@@ -32,6 +33,9 @@ class StrategyParams:
     volume_spike_mult: float = 1.5
     eq_tolerance_pips: float = 3.0
     eq_tolerance_pct: float = 0.05
+    # Average 5M gold range ($) the XAU pip distances fit; wilder markets scale them up. 0 = off.
+    # Off by default: 0.85 (the demo market's range) did worse than fixed distances on held-out gold, Jul 2025 - Feb 2026.
+    xau_ref_range: float = 0.0
 
     def to_dict(self) -> dict:
         return asdict(self)
@@ -126,16 +130,32 @@ def depth_in_units(instrument: str, level: float, extreme: float) -> tuple[float
     return dist / level * 100.0, "pct"
 
 
-def depth_ok(instrument: str, depth: float, params: StrategyParams) -> bool:
+def distance_scale(df5: pd.DataFrame, end: int, instrument: str, params: StrategyParams) -> float:
+    """How much wider the XAU distances must be: average range of the day before bar ``end`` over the reference."""
+    if instrument != "XAUUSD" or params.xau_ref_range <= 0:
+        return 1.0
+    past = slice(max(0, end - 288), end)
+    avg_range = float((df5["high"].to_numpy()[past] - df5["low"].to_numpy()[past]).mean())
+    return max(1.0, avg_range / params.xau_ref_range)
+
+
+def depth_ok(instrument: str, depth: float, params: StrategyParams, scale: float = 1.0) -> bool:
     if instrument == "XAUUSD":
-        return params.xau_min_depth_pips <= depth <= params.xau_max_depth_pips
+        return params.xau_min_depth_pips * scale <= depth <= params.xau_max_depth_pips * scale
     return params.btc_min_depth_pct <= depth <= params.btc_max_depth_pct
 
 
-def sl_buffer(instrument: str, price: float, params: StrategyParams) -> float:
+def sl_buffer(instrument: str, price: float, params: StrategyParams, scale: float = 1.0) -> float:
     if instrument == "XAUUSD":
-        return params.xau_sl_buffer_pips * SPECS[instrument].pip_size
+        return params.xau_sl_buffer_pips * SPECS[instrument].pip_size * scale
     return price * params.btc_sl_buffer_pct / 100.0
+
+
+def tp1_price(direction: str, entry: float, stop: float, rr: float, digits: int) -> float:
+    """TP1 from the already-rounded entry/stop, rounded away from entry so RR never lands below ``rr``."""
+    scale = 10**digits
+    ticks = math.ceil(round(abs(entry - stop) * rr * scale, 6))
+    return round(entry + (ticks if direction == "LONG" else -ticks) / scale, digits)
 
 
 def detect_at(
@@ -164,6 +184,8 @@ def detect_at(
     if disp_ratio < params.displacement_mult:
         return []
 
+    # measured before the sweep window so the sweep itself cannot widen its own limits
+    scale = distance_scale(df5, i - params.confirm_candles, instrument, params)
     setups: list[Setup] = []
     for lv in levels:
         L = lv.price
@@ -183,10 +205,10 @@ def detect_at(
                 continue
             extreme = float(h[j : i + 1].max()) if lv.side == "high" else float(lo[j : i + 1].min())
             depth, unit = depth_in_units(instrument, L, extreme)
-            if not depth_ok(instrument, depth, params):
+            if not depth_ok(instrument, depth, params, scale):
                 continue
             entry = float(c[i])
-            buf = sl_buffer(instrument, entry, params)
+            buf = sl_buffer(instrument, entry, params, scale)
             if lv.side == "high":
                 direction = "SHORT"
                 sl = extreme + buf
@@ -204,6 +226,8 @@ def detect_at(
             if risk <= 0:
                 continue
             digits = SPECS[instrument].digits
+            entry, sl = round(entry, digits), round(sl, digits)
+            tp1 = tp1_price(direction, entry, sl, params.tp1_rr, digits)
             setups.append(
                 Setup(
                     signal_id=f"{instrument}-{lv.name}-{int(t[j])}",
@@ -215,11 +239,12 @@ def detect_at(
                     sweep_extreme=round(extreme, digits),
                     extension_depth=round(depth, 3),
                     extension_unit=unit,  # type: ignore[arg-type]
+                    distance_scale=round(scale, 3),
                     displacement_ratio=round(disp_ratio, 2),
                     volume_spike=bool(max(v[j], v[i]) > params.volume_spike_mult * avg_vol),
-                    entry_price=round(entry, digits),
-                    stop_loss=round(sl, digits),
-                    take_profit_1=round(tp1, digits),
+                    entry_price=entry,
+                    stop_loss=sl,
+                    take_profit_1=tp1,
                     take_profit_2=round(tp2, digits),
                     risk_reward_ratio=round(params.tp1_rr, 2),
                     session=session_for(int(t[i])),

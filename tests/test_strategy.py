@@ -94,3 +94,49 @@ def test_cartographer_maps_pdh_pdl_and_asia():
     names = "+".join(lv.name for lv in levels)
     assert "PDH" in names and "PDL" in names
     assert any(lv.side == "high" for lv in levels) and any(lv.side == "low" for lv in levels)
+
+
+def test_tp1_rounding_never_drops_below_requested_rr():
+    """Rounding used to give RR 1.99997, so the Guardian vetoed valid BTC setups."""
+    from backend.core.strategy import tp1_price
+
+    for rr in (2.0, 2.33, 2.5):
+        for k in range(2000):
+            entry, risk = 95000 + k * 0.37, 90 + k * 0.13
+            for direction, sign in (("LONG", 1), ("SHORT", -1)):
+                e, sl = round(entry, 2), round(entry - sign * risk, 2)
+                tp1 = tp1_price(direction, e, sl, rr, 2)
+                assert (tp1 - e) * sign > 0
+                assert abs(tp1 - e) / abs(e - sl) + 1e-9 >= rr
+
+
+def test_xau_distances_scale_with_volatility():
+    """A 25-pip-plus sweep is noise-sized in a wild market: accepted there, still rejected in a quiet one."""
+    candles = _with_sweep(depth=6.0, body=8.0)  # 60 pips
+    df = to_frame(candles)
+    assert detect_at(df, len(df) - 1, _level(), "XAUUSD", StrategyParams(xau_ref_range=0.85)) == []
+    for c in candles[:-9]:  # keep the last bars quiet so the level itself stays untouched
+        c["high"], c["low"] = c["high"] + 0.1, c["low"] - 3.5
+    df = to_frame(candles)
+    on = StrategyParams(xau_ref_range=0.85)
+    s = detect_at(df, len(df) - 1, _level(), "XAUUSD", on)[0]
+    assert s.distance_scale > 3
+    assert s.stop_loss > LEVEL + 6.0 + 0.5 * 3  # buffer widened too
+    assert detect_at(df, len(df) - 1, _level(), "XAUUSD") == []  # off by default
+
+
+def test_backtest_charges_recorded_spread():
+    from backend.core.backtest import run_backtest
+    from backend.core.risk import RiskRules
+
+    raw = DemoMarket("XAUUSD", seed=3, history_days=20, max_candles=10000).candles
+    free = run_backtest("XAUUSD", 20, RiskRules(), StrategyParams(), candles=raw)
+    paid = run_backtest("XAUUSD", 20, RiskRules(), StrategyParams(), candles=[{**c, "spread": 0.2} for c in raw])
+    assert paid["spread_charged"] and not free["spread_charged"]
+    assert free["decisions"]["taken"] > 0
+    first = lambda r: r["trades"][0]  # noqa: E731
+    by_time = {t["time"]: t["entry"] for t in free["trades"]}
+    t = first(paid)
+    assert abs(abs(t["entry"] - by_time[t["time"]]) - 0.2) < 1e-6
+    wide = run_backtest("XAUUSD", 20, RiskRules(), StrategyParams(), candles=[{**c, "spread": 0.5} for c in raw])
+    assert wide["decisions"]["taken"] == 0 and wide["veto_reasons"]["Spread"] > 0

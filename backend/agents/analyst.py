@@ -57,7 +57,7 @@ def mock_decision(setup: Setup, params_mid: Optional[float] = None) -> AnalystDe
     session_ok = setup.session in ("LONDON", "NEW_YORK") or setup.instrument == "BTCUSD"
     if session_ok:
         score += 1
-    lo, hi = (10, 25) if setup.extension_unit == "pips" else (0.15, 0.40)
+    lo, hi = (10 * setup.distance_scale, 25 * setup.distance_scale) if setup.extension_unit == "pips" else (0.15, 0.40)
     mid = params_mid if params_mid is not None else (lo + hi) / 2
     if abs(setup.extension_depth - mid) <= (hi - lo) * 0.3:
         score += 1

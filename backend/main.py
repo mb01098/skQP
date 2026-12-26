@@ -9,7 +9,7 @@ import asyncio
 import logging
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
-from typing import Any, Optional
+from typing import Any, Literal, Optional
 
 from fastapi import FastAPI, Request, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
@@ -218,6 +218,7 @@ class BacktestBody(BaseModel):
     instrument: str = "XAUUSD"
     days: int = 45
     seed: int = 42
+    source: Literal["demo", "mt5"] = "demo"
 
 
 @app.post("/api/backtest")
@@ -230,8 +231,16 @@ async def backtest(body: BacktestBody) -> dict:
     def prog(x: float) -> None:
         hub.emit("backtest_progress", {"progress": round(x, 3)})
 
-    res = await asyncio.to_thread(run_backtest, body.instrument, days, s.rules, s.params, settings.starting_balance, None, body.seed, prog)
-    return {"ok": True, **res}
+    history = None
+    if body.source == "mt5":
+        if not s.mt5.connected:
+            return {"ok": False, "message": "MT5 is not connected. Open MetaTrader 5, or use synthetic data."}
+        history = await asyncio.to_thread(s.mt5.history, body.instrument, days)
+        if len(history) < 1000:
+            wrong = s.mt5.symbol_error(body.instrument)
+            return {"ok": False, "message": wrong or f"Only {len(history)} candles of {body.instrument} history are available in MT5."}
+    res = await asyncio.to_thread(run_backtest, body.instrument, days, s.rules, s.params, settings.starting_balance, history, body.seed, prog)
+    return {"ok": True, "source": body.source, **res}
 
 
 @app.post("/api/review")
@@ -261,9 +270,11 @@ class SymbolMapBody(BaseModel):
 @app.put("/api/mt5/symbols")
 async def mt5_set_symbols(body: SymbolMapBody) -> dict:
     s = svc()
-    s.mt5.set_symbol_map(body.mapping)
+    errors = {k: s.mt5.symbol_error(k, v) for k, v in body.mapping.items() if v} if s.mt5.available else {}
+    s.mt5.set_symbol_map({k: v for k, v in body.mapping.items() if not errors.get(k)})
     h = await asyncio.to_thread(s.mt5.health)
-    return {"ok": True, "mapping": s.mt5.symbol_map, "symbols": h.get("symbols", {})}
+    rejected = [e for e in errors.values() if e]
+    return {"ok": not rejected, "message": " ".join(rejected), "mapping": s.mt5.symbol_map, "symbols": h.get("symbols", {})}
 
 
 class LiveBody(BaseModel):
