@@ -28,7 +28,23 @@ SPECS: dict[str, InstrumentSpec] = {
     "XAUUSD": InstrumentSpec("XAUUSD", 0.10, 0.01, 100.0, 0.01, 0.01, 50.0, 2, True),
     # Bitcoin CFD: 1 lot = 1 BTC
     "BTCUSD": InstrumentSpec("BTCUSD", 1.0, 0.01, 1.0, 0.01, 0.01, 20.0, 2, False),
+    # Other coins: 1 lot = 1 coin
+    "ETHUSD": InstrumentSpec("ETHUSD", 1.0, 0.01, 1.0, 0.01, 0.01, 1e4, 2, False),
+    "BNBUSD": InstrumentSpec("BNBUSD", 1.0, 0.01, 1.0, 0.01, 0.01, 1e4, 2, False),
+    "XRPUSD": InstrumentSpec("XRPUSD", 0.001, 0.00001, 1.0, 1.0, 1.0, 1e7, 5, False),
+    "SOLUSD": InstrumentSpec("SOLUSD", 0.1, 0.001, 1.0, 0.01, 0.01, 1e5, 3, False),
+    "TRXUSD": InstrumentSpec("TRXUSD", 0.001, 0.000001, 1.0, 1.0, 1.0, 1e8, 6, False),
+    "HYPEUSD": InstrumentSpec("HYPEUSD", 0.1, 0.001, 1.0, 0.01, 0.01, 1e5, 3, False),
+    "ZECUSD": InstrumentSpec("ZECUSD", 1.0, 0.01, 1.0, 0.01, 0.01, 1e4, 2, False),
+    "DOGEUSD": InstrumentSpec("DOGEUSD", 0.0001, 0.000001, 1.0, 1.0, 1.0, 1e8, 6, False),
+    "LINKUSD": InstrumentSpec("LINKUSD", 0.01, 0.0001, 1.0, 0.1, 0.1, 1e6, 4, False),
 }
+
+
+def fmt_price(instrument: str, value: float) -> str:
+    """Price text with enough decimals for the coin (DOGE needs six, gold two)."""
+    return f"{value:.{SPECS[instrument].digits}f}"
+
 
 # Session windows in UTC hours [start, end)
 SESSIONS_UTC: dict[str, tuple[int, int]] = {

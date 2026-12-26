@@ -8,20 +8,22 @@ const S = () => useStore.getState();
 /** Load the full desk snapshot (called on boot and after reconnects). */
 export async function loadState(): Promise<void> {
   const d = await api<Record<string, unknown>>("/api/state");
+  const instruments = d.instruments as Instrument[];
   S().set({
     mode: d.mode as string, dataSource: d.data_source as string, execution: d.execution as string,
     banner: (d.banner as string) ?? null, analystMode: d.analyst_mode as string, model: d.model as string,
     kpis: d.kpis as Kpis, positions: d.positions as never[], equity: d.equity_curve as never[],
     session: d.session as SessionInfo, rules: d.rules as never, params: d.params as never,
     mt5: d.mt5 as Mt5Health, confirmPhrase: d.confirm_phrase as string, mt5ModeEnv: d.mt5_mode_env as string,
-    lastCycle: d.last_cycle as never,
+    lastCycle: d.last_cycle as never, instruments, exchanges: d.exchanges as never, prices: d.prices as never, symbols: d.symbols as never, tests: d.tests as never,
+    instrument: instruments.includes(S().instrument) ? S().instrument : instruments[0],
     mt5Positions: ((d.mt5_sync as { positions: Mt5Position[] })?.positions ?? []),
     mt5Deals: ((d.mt5_sync as { deals: Mt5Deal[] })?.deals ?? []),
   });
 }
 
 export async function loadCandles(instrument: Instrument): Promise<void> {
-  const d = await api<{ candles: Candle[]; last_cycle: CycleSummary | null }>(`/api/candles?instrument=${instrument}&n=500`);
+  const d = await api<{ candles: Candle[]; last_cycle: CycleSummary | null; message?: string }>(`/api/candles?instrument=${instrument}&n=500`);
   S().set({ candles: { ...S().candles, [instrument]: d.candles } });
 }
 
@@ -78,10 +80,24 @@ function handle(msg: Msg): void {
       break;
     case "mode":
       s.set({ mode: d.mode, dataSource: d.data_source, execution: d.execution, banner: null });
-      loadCandles(s.instrument).catch(() => undefined);
+      if (d.data_source !== s.dataSource) {
+        // another market: drop the old one's prices, levels and setups
+        const instrument = d.instruments.includes(s.instrument) ? s.instrument : d.instruments[0];
+        s.set({ instruments: d.instruments, instrument, candles: {}, prices: {}, lastCycle: {} });
+        loadCandles(instrument).catch(() => undefined);
+      }
+      break;
+    case "banner":
+      s.set({ banner: d.text });
       break;
     case "settings":
       s.set({ rules: d.rules, params: d.params });
+      break;
+    case "symbols":
+      s.set({ symbols: d });
+      break;
+    case "tests":
+      s.set({ tests: { ...s.tests, ...d } });
       break;
     case "kill_switch":
       play("kill");

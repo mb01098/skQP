@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import time
 from contextlib import asynccontextmanager
 from datetime import datetime, timezone
 from typing import Any, Literal, Optional
@@ -17,11 +18,14 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
 from .agents import PIPELINE_ORDER
-from .config import CONFIRM_PHRASE, INSTRUMENTS, settings
+from .config import CONFIRM_PHRASE, EXCHANGE_FEE_PCT, INSTRUMENTS, settings
 from .core.backtest import run_backtest
 from .core.events import EventHub
-from .core.indicators import session_info
+from .core.exchange import EXCHANGES, LABELS, ExchangeError
+from .core.indicators import SPECS, session_info
 from .core.orchestrator import Orchestrator, Services
+from .core.risk import RiskRules
+from .core.strategy import StrategyParams
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
 log = logging.getLogger("quantpilot.api")
@@ -82,24 +86,30 @@ async def state() -> dict:
     return {
         "mode": s.mode_label(), "data_source": s.state.data_source, "execution": s.state.execution,
         "banner": s.state.banner, "analyst_mode": s.analyst.mode, "model": settings.anthropic_model,
-        "instruments": list(INSTRUMENTS), "pipeline": PIPELINE_ORDER,
+        "instruments": list(s.instruments()), "prices": s.last_prices, "pipeline": PIPELINE_ORDER,
         "kpis": s.kpis(), "positions": s.positions(), "equity_curve": s.paper.equity_curve[-600:],
         "last_cycle": s.state.last_cycle,
         "session": session_info(datetime.fromtimestamp(s.clock(), tz=timezone.utc)),
-        "rules": s.rules.to_dict(), "params": s.params.to_dict(),
+        "rules": s.rules.to_dict(), "params": s.params.to_dict(), "symbols": s.symbols, "tests": s.db.kv_get("tests", {}),
         "mt5": s.mt5.last_health, "mt5_sync": s.state.mt5_sync, "confirm_phrase": CONFIRM_PHRASE,
         "kill_switch": s.guardian_state.kill_switch, "mt5_mode_env": settings.mt5_mode,
+        "exchanges": [{"id": k, "label": LABELS[k], "instruments": list(f.instruments), "fee_pct": EXCHANGE_FEE_PCT[k]} for k, f in s.exchanges.items()],
     }
 
 
 @app.get("/api/candles")
 async def candles(instrument: str = "XAUUSD", n: int = 400) -> dict:
     s = svc()
-    if instrument not in INSTRUMENTS:
-        return {"ok": False, "message": f"Unknown instrument {instrument}"}
+    if instrument not in s.instruments():
+        return {"ok": False, "message": f"{instrument} is not available from this market data.", "candles": [], "last_cycle": None}
     n = max(50, min(n, 2000))
     if s.state.data_source == "mt5" and s.mt5.connected:
         data = await asyncio.to_thread(s.mt5.rates, instrument, "M5", n)
+    elif s.state.data_source in EXCHANGES:
+        try:
+            data = await asyncio.to_thread(s.exchanges[s.state.data_source].rates, instrument, n)
+        except ExchangeError as exc:
+            return {"ok": False, "message": str(exc), "candles": [], "last_cycle": None}
     else:
         data = s.feed.candles(instrument, n)
     return {"ok": True, "instrument": instrument, "candles": data, "last_cycle": s.state.last_cycle.get(instrument)}
@@ -130,21 +140,31 @@ async def set_mode(body: ModeBody) -> dict:
         if not s.mt5.is_ready():
             fix = h["issues"][0]["fix"] if h.get("issues") else "Connect MetaTrader 5 first."
             return {"ok": False, "message": f"MT5 execution unavailable. {fix}"}
-        s.state.execution, s.state.data_source = "mt5", "mt5"
+        s.switch_source("mt5")
+        s.state.execution = "mt5"
     elif body.execution == "paper":
         s.state.execution = "paper"
     if body.data_source == "demo":
         if s.state.execution == "mt5":
             return {"ok": False, "message": "MT5 execution needs MT5 data. Switch execution to Paper first."}
-        s.state.data_source = "demo"
+        s.switch_source("demo")
     elif body.data_source == "mt5":
         if not s.mt5.connected:
             return {"ok": False, "message": "MT5 is not connected: staying on Demo data."}
-        s.state.data_source = "mt5"
+        s.switch_source("mt5")
+    elif body.data_source in EXCHANGES:
+        if s.state.execution == "mt5":
+            return {"ok": False, "message": "MT5 execution needs MT5 data. Switch execution to Paper first."}
+        try:
+            await asyncio.to_thread(s.exchanges[body.data_source].rates, "BTCUSD")
+        except ExchangeError as exc:
+            return {"ok": False, "message": f"{exc} Market data unchanged."}
+        s.switch_source(body.data_source)
     s.state.banner = None
     s.state.last_seen_bar.clear()
     s.guardian_state.day_start_equity = s.equity()
-    hub.emit("mode", {"mode": s.mode_label(), "data_source": s.state.data_source, "execution": s.state.execution})
+    hub.emit("mode", {"mode": s.mode_label(), "data_source": s.state.data_source, "execution": s.state.execution,
+                      "instruments": list(s.instruments())})
     return {"ok": True, "mode": s.mode_label(), "data_source": s.state.data_source, "execution": s.state.execution}
 
 
@@ -154,22 +174,33 @@ class SettingsBody(BaseModel):
     validate_only: bool = False
 
 
+def _setting_errors(rules: RiskRules, params: StrategyParams, new_rules: dict, new_params: dict) -> list[str]:
+    """Problems with proposed values, checked together with the current ones."""
+    try:
+        errors = rules.validate(new_rules) if new_rules else []
+        p = {**params.to_dict(), **new_params}
+        if float(p["xau_min_depth_pips"]) >= float(p["xau_max_depth_pips"]):
+            errors.append("XAU minimum sweep depth must be below the maximum.")
+        if float(p["btc_min_depth_pct"]) >= float(p["btc_max_depth_pct"]):
+            errors.append("Crypto minimum sweep depth must be below the maximum.")
+        if float(p["displacement_mult"]) < 1.0:
+            errors.append("Displacement multiplier must be at least 1.0x.")
+        min_rr = float({**rules.to_dict(), **new_rules}["min_rr"])
+        if float(p["tp1_rr"]) < min_rr:
+            errors.append(f"TP1 RR cannot be below the Guardian's minimum (1:{min_rr:g}).")
+    except (TypeError, ValueError):
+        return ["Every setting must be a number."]
+    return errors
+
+
 @app.put("/api/settings")
 async def update_settings(body: SettingsBody) -> dict:
     s = svc()
-    errors = s.rules.validate(body.rules) if body.rules else []
-    if body.params:
-        p = body.params
-        lo, hi = float(p.get("xau_min_depth_pips", s.params.xau_min_depth_pips)), float(p.get("xau_max_depth_pips", s.params.xau_max_depth_pips))
-        if lo >= hi:
-            errors.append("XAU minimum sweep depth must be below the maximum.")
-        blo, bhi = float(p.get("btc_min_depth_pct", s.params.btc_min_depth_pct)), float(p.get("btc_max_depth_pct", s.params.btc_max_depth_pct))
-        if blo >= bhi:
-            errors.append("BTC minimum sweep depth must be below the maximum.")
-        if float(p.get("displacement_mult", s.params.displacement_mult)) < 1.0:
-            errors.append("Displacement multiplier must be at least 1.0x.")
-        if float(p.get("tp1_rr", s.params.tp1_rr)) < s.rules.min_rr:
-            errors.append(f"TP1 RR cannot be below the Guardian's minimum (1:{s.rules.min_rr:g}).")
+    errors = _setting_errors(s.rules, s.params, body.rules, body.params)
+    for sym in s.symbols:  # a shared change must not break a symbol that keeps part of its own settings
+        own = s.symbols[sym]
+        merged = _setting_errors(s.rules, s.params, {**body.rules, **own.get("rules", {})}, {**body.params, **own.get("params", {})})
+        errors += [f"{sym}: {e}" for e in merged if e not in errors]
     if errors or body.validate_only:
         return {"ok": not errors, "errors": errors}
     if body.rules:
@@ -180,6 +211,40 @@ async def update_settings(body: SettingsBody) -> dict:
         s.db.kv_set("params", s.params.to_dict())
     hub.emit("settings", {"rules": s.rules.to_dict(), "params": s.params.to_dict()})
     return {"ok": True, "errors": [], "rules": s.rules.to_dict(), "params": s.params.to_dict()}
+
+
+# Limits for the whole account (drawdown, open trades, max risk, news, sessions) stay shared on purpose.
+SYMBOL_RULES = {"risk_per_trade_pct", "min_rr", "min_confidence", "cooldown_minutes", "max_cost_r"}
+
+
+class SymbolBody(BaseModel):
+    enabled: bool = True
+    rules: dict[str, float] = {}
+    params: dict[str, float] = {}
+
+
+@app.put("/api/symbols/{instrument}")
+async def update_symbol(instrument: str, body: SymbolBody) -> dict:
+    """Replace one symbol's own settings. Anything left out follows the shared settings."""
+    s = svc()
+    if instrument not in SPECS:
+        return {"ok": False, "errors": [f"Unknown instrument {instrument}"]}
+    unknown = (set(body.rules) - SYMBOL_RULES) | (set(body.params) - set(s.params.to_dict()))
+    errors = [f"{k} cannot be set per symbol." for k in sorted(unknown)] or _setting_errors(s.rules, s.params, body.rules, body.params)
+    if errors:
+        return {"ok": False, "errors": errors}
+
+    def typed(shared: Any, values: dict) -> dict:
+        return {k: type(getattr(shared, k))(v) for k, v in values.items()}
+
+    own = {"enabled": body.enabled, "rules": typed(s.rules, body.rules), "params": typed(s.params, body.params)}
+    if own == {"enabled": True, "rules": {}, "params": {}}:
+        s.symbols.pop(instrument, None)
+    else:
+        s.symbols[instrument] = own
+    s.db.kv_set("symbols", s.symbols)
+    hub.emit("symbols", s.symbols)
+    return {"ok": True, "errors": [], "symbols": s.symbols}
 
 
 class KillBody(BaseModel):
@@ -218,14 +283,14 @@ class BacktestBody(BaseModel):
     instrument: str = "XAUUSD"
     days: int = 45
     seed: int = 42
-    source: Literal["demo", "mt5"] = "demo"
+    source: Literal["demo", "mt5", "binance", "coinbase", "kraken"] = "demo"
 
 
 @app.post("/api/backtest")
 async def backtest(body: BacktestBody) -> dict:
     s = svc()
-    if body.instrument not in INSTRUMENTS:
-        return {"ok": False, "message": "Unknown instrument"}
+    if body.instrument not in (s.exchanges[body.source].instruments if body.source in EXCHANGES else INSTRUMENTS):
+        return {"ok": False, "message": f"{LABELS.get(body.source, 'This price source')} does not offer {body.instrument}."}
     days = max(10, min(body.days, 180))
 
     def prog(x: float) -> None:
@@ -239,7 +304,20 @@ async def backtest(body: BacktestBody) -> dict:
         if len(history) < 1000:
             wrong = s.mt5.symbol_error(body.instrument)
             return {"ok": False, "message": wrong or f"Only {len(history)} candles of {body.instrument} history are available in MT5."}
-    res = await asyncio.to_thread(run_backtest, body.instrument, days, s.rules, s.params, settings.starting_balance, history, body.seed, prog)
+    elif body.source in EXCHANGES:
+        try:
+            history = await asyncio.to_thread(s.exchanges[body.source].history, body.instrument, days)
+        except ExchangeError as exc:
+            return {"ok": False, "message": str(exc)}
+        if len(history) < 1000:
+            return {"ok": False, "message": f"Only {len(history)} candles of {body.instrument} history are available."}
+    fee = EXCHANGE_FEE_PCT.get(body.source, 0.0)
+    res = await asyncio.to_thread(run_backtest, body.instrument, days, s.rules_for(body.instrument), s.params_for(body.instrument), settings.starting_balance, history, body.seed, prog, fee)
+    if history:  # the Strategy tab shows each symbol's latest test on real prices
+        last = {"source": body.source, "days": days, "at": time.time(), "rules": s.rules_for(body.instrument).to_dict(),
+                "params": s.params_for(body.instrument).to_dict(), **{k: res["stats"][k] for k in ("return_pct", "trades", "profit_factor", "max_drawdown_pct")}}
+        s.db.kv_set("tests", {**(s.db.kv_get("tests", {}) or {}), body.instrument: last})
+        hub.emit("tests", {body.instrument: last})
     return {"ok": True, "source": body.source, **res}
 
 

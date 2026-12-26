@@ -4,23 +4,24 @@ import { useStore } from "../store/useStore";
 import { loadCandles } from "../lib/live";
 import { Glass } from "../components/Glass";
 import { SweepVisualizer } from "../components/SweepVisualizer";
-import type { Instrument } from "../lib/types";
-import { px } from "../lib/format";
+import { priceDigits, px } from "../lib/format";
 import { useT } from "../lib/i18n";
 
 export function InstrumentTabs() {
   const instrument = useStore((s) => s.instrument);
   const set = useStore((s) => s.set);
   const last = useStore((s) => s.candles);
+  const prices = useStore((s) => s.prices);
+  const instruments = useStore((s) => s.instruments);
   return (
-    <div className="flex gap-1.5 rounded-xl border border-white/[0.07] bg-black/20 p-1">
-      {(["XAUUSD", "BTCUSD"] as Instrument[]).map((i) => {
-        const c = last[i]?.[last[i]!.length - 1];
+    <div className="flex flex-wrap gap-1.5 rounded-xl border border-white/[0.07] bg-black/20 p-1">
+      {instruments.map((i) => {
+        const price = last[i]?.[last[i]!.length - 1]?.close ?? prices[i];
         return (
           <button key={i} onClick={() => set({ instrument: i })} data-cursor="Switch"
             className={`rounded-lg px-3 py-1.5 text-left text-xs transition-colors ${instrument === i ? "bg-cyan-500/15 text-white shadow-glow" : "text-slate-400 hover:text-slate-200"}`}>
             <div className="font-display font-semibold">{i}</div>
-            <div className="num text-[10.5px] opacity-80">{c ? px(c.close, i) : "…"}</div>
+            <div className="num text-[10.5px] opacity-80">{price ? px(price, i) : "…"}</div>
           </button>
         );
       })}
@@ -71,6 +72,8 @@ function LiveChart() {
     if (!series.current || !candles) return;
     series.current.setData(candles.map((c) => ({ time: c.time as UTCTimestamp, open: c.open, high: c.high, low: c.low, close: c.close })));
     if (candles.length && fitted.current !== instrument) {
+      const precision = priceDigits(candles[candles.length - 1].close, instrument);
+      series.current.applyOptions({ priceFormat: { type: "price", precision, minMove: 10 ** -precision } });
       chart.current?.timeScale().setVisibleLogicalRange({ from: candles.length - 140, to: candles.length + 8 });
       fitted.current = instrument;
     }
@@ -118,12 +121,13 @@ export function ChartView() {
   const cycle = useStore((s) => s.lastCycle[s.instrument]);
   const candles = useStore((s) => s.candles[s.instrument]);
   const dataSource = useStore((s) => s.dataSource);
+  const exchange = useStore((s) => s.exchanges.find((x) => x.id === s.dataSource));
   return (
     <div className="flex h-full flex-col gap-3">
       <Glass className="flex min-h-[360px] flex-[1.15] flex-col p-3" glow="none">
         <div className="mb-2 flex items-center gap-3">
           <InstrumentTabs />
-          <div className="text-xs text-slate-400">5M · {t(dataSource === "mt5" ? "MT5 live data" : "synthetic replay with planted sweeps")} · {t("dotted lines are mapped liquidity pools")}</div>
+          <div className="text-xs text-slate-400">5M · {exchange ? `${exchange.label} · ${t("live prices")}` : t(dataSource === "mt5" ? "MT5 live data" : "synthetic replay with planted sweeps")} · {t("dotted lines are mapped liquidity pools")}</div>
         </div>
         <div className="min-h-0 flex-1"><LiveChart /></div>
       </Glass>

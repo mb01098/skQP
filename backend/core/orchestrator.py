@@ -5,7 +5,7 @@ import asyncio
 import logging
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields, replace
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -17,6 +17,7 @@ from ..config import INSTRUMENTS, Settings
 from .db import Database
 from .demo_data import DemoFeed
 from .events import EventHub
+from .exchange import BAR, EXCHANGES, ExchangeError, ExchangeFeed
 from .indicators import session_for, session_info
 from .models import AgentStatus
 from .mt5_client import MT5Bridge
@@ -29,7 +30,7 @@ log = logging.getLogger("quantpilot.orchestrator")
 
 @dataclass
 class RuntimeState:
-    data_source: str = "demo"  # demo | mt5
+    data_source: str = "demo"  # demo | mt5 | binance | coinbase | kraken
     execution: str = "paper"  # paper | mt5
     paused: bool = False
     scenario_until: float = 0.0
@@ -49,9 +50,11 @@ class Services:
         self.db = Database(settings.db_path)
         self.rules = RiskRules(**(self.db.kv_get("rules", {}) or {}))
         self.params = StrategyParams(**(self.db.kv_get("params", {}) or {}))
+        self.symbols: dict[str, dict] = self.db.kv_get("symbols", {}) or {}  # only what differs from the shared settings
         self.guardian_state = GuardianState()
         self.state = RuntimeState()
         self.feed = DemoFeed(INSTRUMENTS)
+        self.exchanges = {name: ExchangeFeed(name) for name in EXCHANGES}
         self.paper = PaperEngine(settings.starting_balance)
         self.mt5 = MT5Bridge(self.db, login=settings.mt5_login, password=settings.mt5_password, server=settings.mt5_server,
                              path=settings.mt5_path, magic=settings.mt5_magic, deviation=settings.mt5_deviation,
@@ -65,6 +68,49 @@ class Services:
         self.last_prices: dict[str, float] = {}
 
     # ---------------------------------------------------------------- helpers used by agents
+    def instruments(self) -> tuple[str, ...]:
+        """Markets the desk trades with the current price source."""
+        feed = self.exchanges.get(self.state.data_source)
+        return feed.instruments if feed else INSTRUMENTS
+
+    def rules_for(self, instrument: str) -> RiskRules:
+        """Shared rules with this symbol's own values on top."""
+        return replace(self.rules, **self._own(instrument, "rules", RiskRules))
+
+    def params_for(self, instrument: str) -> StrategyParams:
+        return replace(self.params, **self._own(instrument, "params", StrategyParams))
+
+    def _own(self, instrument: str, kind: str, cls: type) -> dict:
+        known = {f.name for f in fields(cls)}
+        return {k: v for k, v in self.symbols.get(instrument, {}).get(kind, {}).items() if k in known}
+
+    def symbol_enabled(self, instrument: str) -> bool:
+        return self.symbols.get(instrument, {}).get("enabled", True)
+
+    def close_paper(self, reason: str) -> list[str]:
+        """Close every paper position at its last known price and journal it."""
+        closed = []
+        for p in self.paper.close_all({p.instrument: self.last_price(p.instrument) for p in self.paper.open_positions()}, reason):
+            d = p.model_dump()
+            self.db.record_trade(d)
+            closed.append(d["id"])
+        return closed
+
+    def switch_source(self, source: str) -> None:
+        """Change the price source. Open paper trades are closed first: another source's price would book a false profit or loss."""
+        if source == self.state.data_source:
+            return
+        closed = self.close_paper("Market data changed")
+        self.state.data_source = source
+        self.state.last_cycle.clear()
+        self.state.last_seen_bar.clear()
+        self.last_prices.clear()
+        self.guardian_state.recent_signals.clear()  # stamped with the old source's clock
+        self.guardian_state.day_key = datetime.fromtimestamp(self.clock(), tz=timezone.utc).strftime("%Y-%m-%d")
+        self.db.kv_set("data_source", source)
+        if closed:
+            self.toast("info", "Paper trades closed", f"{len(closed)} open paper trade(s) closed because the market data changed.")
+
     def clock(self) -> float:
         if self.state.data_source == "demo":
             return float(self.feed.markets[INSTRUMENTS[0]].candles[-1]["time"])
@@ -92,7 +138,14 @@ class Services:
     def last_price(self, instrument: str) -> float:
         if self.state.data_source == "demo":
             return self.feed.last_price(instrument)
-        return self.last_prices.get(instrument) or self.feed.last_price(instrument)
+        feed = self.exchanges.get(self.state.data_source)
+        seen = self.last_prices.get(instrument) or (feed.last_price(instrument) if feed else None)
+        if seen:
+            return seen
+        if instrument in self.feed.markets and not feed:
+            return self.feed.last_price(instrument)
+        # no real price yet: fall back to what open trades paid, never to a synthetic price
+        return next((p.entry_price for p in self.paper.open_positions(instrument)), 0.0)
 
     def toast(self, level: str, title: str, message: str) -> None:
         self.hub.emit("toast", {"level": level, "title": title, "message": message})
@@ -110,7 +163,7 @@ class Services:
     def mode_label(self) -> str:
         if self.state.execution == "mt5":
             return "MT5 DEMO" if self.mt5.account_mode() == "DEMO" else "MT5 LIVE"
-        return "PAPER" if self.state.data_source == "mt5" else "DEMO"
+        return "DEMO" if self.state.data_source == "demo" else "PAPER"
 
     def kpis(self) -> dict:
         eq = self.equity()
@@ -139,6 +192,7 @@ class Orchestrator:
         self.svc = services
         self._tasks: list[asyncio.Task] = []
         self._mt5_was_ok: Optional[bool] = None
+        self._exchange_down: Optional[str] = None  # exchange currently failing
 
     # ---------------------------------------------------------------- lifecycle
     async def start(self) -> None:
@@ -154,6 +208,9 @@ class Orchestrator:
             if not svc.settings.demo_mode:
                 svc.state.banner = svc.mt5.unavailable_reason()
             svc.mt5.health()
+        saved = svc.db.kv_get("data_source")
+        if saved in EXCHANGES:  # stay on the exchange chosen last time
+            svc.state.data_source, svc.state.banner = saved, None
         self._reset_day(force=True)
         self._tasks = [asyncio.create_task(self._cycle_loop(), name="cycle"),
                        asyncio.create_task(self._mt5_health_loop(), name="mt5-health"),
@@ -186,15 +243,18 @@ class Orchestrator:
         return text
 
     # ---------------------------------------------------------------- pipeline
-    def run_pipeline(self, instrument: str, pace: float = 0.0) -> CycleContext:
-        """Run all seven agents in order for one instrument (blocking; call from a worker thread)."""
+    def run_pipeline(self, instrument: str, pace: float = 0.0, levels_only: bool = False) -> CycleContext:
+        """Run all seven agents in order for one instrument (blocking; call from a worker thread).
+
+        ``levels_only`` stops after the Cartographer: used when the last close is too old to trade on.
+        """
         svc = self.svc
         ctx = CycleContext(instrument=instrument, cycle_id=uuid.uuid4().hex[:8], services=svc)
         svc.hub.emit("cycle_start", {"instrument": instrument, "cycle_id": ctx.cycle_id})
         for agent in svc.agents:
             if ctx.halted and agent.name != "Chronicler":
                 continue
-            if agent.name == "Chronicler" and ctx.setup is None:
+            if agent.name == "Chronicler" and ctx.setup is None or levels_only and agent.name == "Hunter":
                 break
             res = agent.run(ctx)
             svc.hub.emit("agent", {"instrument": instrument, "cycle_id": ctx.cycle_id, **res.model_dump()})
@@ -256,9 +316,14 @@ class Orchestrator:
                         self._handle_paper_events(inst, svc.paper.on_candle(inst, candle))
                     self.broadcast_market(new)
                     for inst in INSTRUMENTS:
+                        if svc.state.data_source != "demo":
+                            break
                         await asyncio.to_thread(self.run_pipeline, inst, 0.35)
                     svc.state.cycles += 1
                     await asyncio.sleep(0.9 if scenario else svc.settings.demo_cycle_seconds)
+                elif svc.state.data_source in EXCHANGES:
+                    await self._exchange_cycle(svc.state.data_source)
+                    await asyncio.sleep(2.0)
                 else:
                     await self._mt5_cycle()
                     await asyncio.sleep(2.0)
@@ -272,7 +337,7 @@ class Orchestrator:
     async def _mt5_cycle(self) -> None:
         svc = self.svc
         if not svc.mt5.connected:
-            svc.state.data_source = "demo"
+            svc.switch_source("demo")
             svc.state.execution = "paper"
             svc.state.banner = "MT5 disconnected: switched to Demo mode automatically."
             svc.toast("error", "MT5 disconnected", "Switched to Demo/Paper mode. Re-open MetaTrader 5 to reconnect.")
@@ -295,6 +360,52 @@ class Orchestrator:
             for inst in new:
                 await asyncio.to_thread(self.run_pipeline, inst, 0.0)
             svc.state.cycles += 1
+
+    async def _exchange_cycle(self, source: str) -> None:
+        """Poll one exchange and run the desk on every coin whose 5M candle just closed."""
+        svc = self.svc
+        feed = svc.exchanges[source]
+
+        async def load(inst: str) -> tuple[str, list[dict], Optional[str]]:
+            try:
+                return inst, await asyncio.to_thread(feed.rates, inst), None
+            except ExchangeError as exc:
+                return inst, [], str(exc)
+
+        self._reset_day()
+        errors: list[str] = []
+        for done in asyncio.as_completed([load(i) for i in feed.instruments]):
+            inst, bars, error = await done
+            if svc.state.data_source != source:
+                continue  # switched away while loading
+            if error:
+                errors.append(error)
+                continue
+            seen = svc.state.last_seen_bar.get(inst)
+            fresh = [b for b in bars if b["time"] > seen] if seen else bars[-1:]
+            if not fresh:
+                continue
+            svc.state.last_seen_bar[inst] = fresh[-1]["time"]
+            for bar in fresh:  # after an outage, stops and targets still see every candle
+                self._handle_paper_events(inst, svc.paper.on_candle(inst, bar))
+            self.broadcast_market({inst: fresh[-1]})
+            stale = time.time() - (fresh[-1]["time"] + BAR) > 60
+            await asyncio.to_thread(self.run_pipeline, inst, 0.0, stale)
+            svc.state.cycles += 1
+        if svc.state.data_source != source:
+            return
+        was_down = self._exchange_down == source
+        if errors and not was_down:
+            svc.state.banner = f"{errors[0]} Retrying; no new trades on the affected coins until it does."
+            svc.toast("error", f"{feed.label} prices unavailable", errors[0])
+        elif was_down and not errors:
+            svc.state.banner = None
+            svc.toast("success", f"{feed.label} prices restored", "Live prices are updating again.")
+        if bool(errors) != was_down:
+            svc.hub.emit("banner", {"text": svc.state.banner})
+        self._exchange_down = source if errors else None
+        if errors:
+            await asyncio.sleep(8)
 
     async def _mt5_health_loop(self) -> None:
         svc = self.svc
@@ -350,7 +461,7 @@ class Orchestrator:
         from .indicators import to_frame
 
         df = to_frame(market.candles[-900:])
-        levels = map_liquidity(df, instrument, svc.params)
+        levels = map_liquidity(df, instrument, svc.params_for(instrument))
         plan = market.force_scenario([(lv.side, lv.price) for lv in levels])
         if not plan:
             return {"ok": False, "message": "No suitable liquidity level near price right now; try again shortly."}
@@ -365,11 +476,7 @@ class Orchestrator:
         svc.guardian_state.kill_switch = engaged
         closed: list[Any] = []
         if engaged and close_all:
-            prices = {s: svc.last_price(s) for s in INSTRUMENTS}
-            for p in svc.paper.close_all(prices):
-                d = p.model_dump()
-                svc.db.record_trade(d)
-                closed.append(d["id"])
+            closed += svc.close_paper("Kill switch")
             if svc.mt5.connected:
                 closed += [r.ticket for r in svc.mt5.close_all_magic()]
         svc.hub.emit("kill_switch", {"engaged": engaged, "closed": closed})

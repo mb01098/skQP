@@ -27,30 +27,37 @@ const RULE_FIELDS: { k: keyof Rules; label: string; tip: string; step: number; b
   { k: "min_confidence", label: "Minimum confidence", tip: "Analyst confidence (1-10) required to trade.", step: 1, basic: true },
   { k: "spread_limit_xau_points", label: "XAUUSD spread limit (pts)", tip: "Veto when gold's spread exceeds this many points (1 pt = $0.01).", step: 1 },
   { k: "spread_limit_btc_points", label: "BTCUSD spread limit (pts)", tip: "Veto when BTC's spread exceeds this many points.", step: 100 },
+  { k: "spread_limit_crypto_pct", label: "Other coins spread limit (%)", tip: "Veto when a coin's spread exceeds this share of its price (every coin except BTC).", step: 0.01 },
+  { k: "max_cost_r", label: "Max trading cost (share of risk)", tip: "Veto when fees plus spread would use more than this share of the money risked. 0.25 = a quarter. 0 turns it off.", step: 0.05, basic: true },
   { k: "cooldown_minutes", label: "Cooldown (minutes)", tip: "After a trade on a level, ignore that same level for this long (duplicate-signal protection).", step: 5 },
 ];
 
 const PARAM_FIELDS: { k: keyof Params; label: string; tip: string; min: number; max: number; step: number; basic?: boolean }[] = [
   { k: "xau_min_depth_pips", label: "XAU min sweep depth (pips)", tip: "How far beyond the level the wick must reach to count as a stop hunt.", min: 2, max: 30, step: 1, basic: true },
   { k: "xau_max_depth_pips", label: "XAU max sweep depth (pips)", tip: "Deeper than this is treated as a genuine breakout, not a sweep.", min: 5, max: 60, step: 1, basic: true },
-  { k: "btc_min_depth_pct", label: "BTC min sweep depth (%)", tip: "Minimum wick extension beyond the level for BTC.", min: 0.05, max: 1, step: 0.01 },
-  { k: "btc_max_depth_pct", label: "BTC max sweep depth (%)", tip: "Maximum wick extension beyond the level for BTC.", min: 0.1, max: 2, step: 0.01 },
+  { k: "btc_min_depth_pct", label: "Crypto min sweep depth (%)", tip: "Minimum wick extension beyond the level, for every coin.", min: 0.05, max: 1, step: 0.01 },
+  { k: "btc_max_depth_pct", label: "Crypto max sweep depth (%)", tip: "Maximum wick extension beyond the level, for every coin.", min: 0.1, max: 2, step: 0.01 },
   { k: "displacement_mult", label: "Displacement × avg body", tip: "The confirmation candle's body must be at least this many times the 20-candle average.", min: 1, max: 4, step: 0.1, basic: true },
   { k: "confirm_candles", label: "Close back inside within (candles)", tip: "The displacement close must happen within this many candles of the sweep.", min: 1, max: 6, step: 1 },
   { k: "xau_sl_buffer_pips", label: "XAU SL buffer (pips)", tip: "Extra distance beyond the wick extreme for the stop.", min: 0, max: 20, step: 1 },
   { k: "xau_ref_range", label: "XAU normal candle range ($)", tip: "XAU sweep depths and SL buffer widen when the average 5M candle is larger than this. 0 turns scaling off.", min: 0, max: 10, step: 0.05 },
-  { k: "btc_sl_buffer_pct", label: "BTC SL buffer (%)", tip: "Extra distance beyond the wick extreme for the stop.", min: 0, max: 0.5, step: 0.01 },
+  { k: "btc_sl_buffer_pct", label: "Crypto SL buffer (%)", tip: "Extra distance beyond the wick extreme for the stop.", min: 0, max: 0.5, step: 0.01 },
   { k: "tp1_rr", label: "TP1 RR", tip: "TP1 distance as a multiple of risk. Must be at or above the Guardian's minimum RR.", min: 1, max: 5, step: 0.1, basic: true },
   { k: "tp2_min_rr", label: "TP2 minimum RR", tip: "TP2 targets the next liquidity pool at least this many R away.", min: 2, max: 8, step: 0.1 },
 ];
 
 function ModeSwitch() {
   const t = useT();
-  const { dataSource, execution, mt5 } = useStore();
+  const { dataSource, execution, mt5, exchanges } = useStore();
+  const [busy, setBusy] = useState(false);
+  const exchange = exchanges.find((x) => x.id === dataSource);
   const ready = !!mt5?.connected && !(mt5?.issues ?? []).some((i) => ["algo", "account_trade", "terminal", "account_mismatch", "clock"].includes(i.code));
   const setMode = async (body: Record<string, string>) => {
-    const r = await post<{ ok: boolean; message?: string }>("/api/mode", body);
-    useStore.getState().pushToast({ level: r.ok ? "success" : "warning", title: t(r.ok ? "Mode updated" : "Mode unchanged"), message: r.message ?? t("The desk switched modes.") });
+    setBusy(true);
+    try {
+      const r = await post<{ ok: boolean; message?: string }>("/api/mode", body);
+      useStore.getState().pushToast({ level: r.ok ? "success" : "warning", title: t(r.ok ? "Mode updated" : "Mode unchanged"), message: r.message ?? t("The desk switched modes.") });
+    } catch { /* toast shown by api() */ } finally { setBusy(false); }
   };
   const Btn = ({ on, label, onClick, disabled, title }: { on: boolean; label: string; onClick: () => void; disabled?: boolean; title?: string }) => (
     <button disabled={disabled} title={title} onClick={onClick}
@@ -59,11 +66,15 @@ function ModeSwitch() {
   return (
     <Glass className="p-4" title={t("Mode")}>
       <div className="mt-3 space-y-3">
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-3">
           <span className="w-24 text-xs text-slate-400">{t("Market data")}</span>
           <Btn on={dataSource === "demo"} label={t("Demo (synthetic)")} onClick={() => setMode({ data_source: "demo" })} disabled={execution === "mt5"} />
           <Btn on={dataSource === "mt5"} label={t("MT5 live data")} onClick={() => setMode({ data_source: "mt5" })} disabled={!mt5?.connected} title={!mt5?.connected ? t("Connect MT5 first") : ""} />
+          {exchanges.map((x) => (
+            <Btn key={x.id} on={dataSource === x.id} label={`${x.label} · ${x.instruments.length} ${t("coins")}`} onClick={() => setMode({ data_source: x.id })} disabled={busy || execution === "mt5"} />
+          ))}
         </div>
+        {exchange && <p className="text-[11.5px] text-cyan-100/80">{exchange.label}: {t("real prices, paper trades only. Each order is charged the live spread plus a fee of")} {exchange.fee_pct}%. {t("Changing market data closes open paper trades.")}</p>}
         <div className="flex items-center gap-3">
           <span className="w-24 text-xs text-slate-400">{t("Execution")}</span>
           <Btn on={execution === "paper"} label={t("Paper engine")} onClick={() => setMode({ execution: "paper" })} />
@@ -174,6 +185,7 @@ function Guardrails() {
   return (
     <Glass className="p-4" title={t("AEGIS guardrails & strategy")} glow="profit" right={
       <button onClick={save} disabled={saving || errors.length > 0} className="btn-primary px-4 py-1.5 text-xs">{saving ? t("Saving…") : t("Save rules")}</button>}>
+      <p className="mt-2 text-[11.5px] text-slate-400">{t("These settings are shared by every symbol. A symbol with its own values in the Strategy tab keeps those.")}</p>
       {errors.length > 0 && (
         <motion.ul initial={{ opacity: 0 }} animate={{ opacity: 1 }} className="mt-3 space-y-1 rounded-lg border border-loss/40 bg-loss/10 p-2.5 text-[12px] text-rose-200">
           {errors.map((e) => <li key={e}>• {e}</li>)}

@@ -130,7 +130,8 @@ class Position(BaseModel):
     status: Literal["open", "closed"] = "open"
     closed_at: Optional[float] = None
     exit_price: Optional[float] = None
-    realized_pnl: float = 0.0
+    realized_pnl: float = 0.0  # after fees
+    fee_pct: float = 0.0  # exchange fee per order, in %
     unrealized_pnl: float = 0.0
     tp1_hit: bool = False
     breakeven: bool = False

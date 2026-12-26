@@ -3,9 +3,16 @@ export const usd = (v: number, digits = 2) =>
 
 export const signed = (v: number, digits = 2) => `${v >= 0 ? "+" : "-"}${Math.abs(v).toFixed(digits)}`;
 
+/** Decimals to show: cheap coins need more (DOGE 0.05037, LINK 7.975, ETH 1592.29). */
+export const priceDigits = (v: number, instrument?: string) => {
+  if (instrument === "BTCUSD") return 1;
+  const a = Math.abs(v);
+  return a < 1 ? 5 : a < 100 ? 3 : 2;
+};
+
 export const px = (v: number | null | undefined, instrument?: string) => {
   if (v == null || !Number.isFinite(v)) return "—";
-  const d = instrument === "BTCUSD" ? 1 : 2;
+  const d = priceDigits(v, instrument);
   return v.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
 };
 

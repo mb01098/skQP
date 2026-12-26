@@ -32,6 +32,16 @@ Press `Ctrl+C` to stop both. To restart, run `python run.py` again.
 
 The Analyst receives the Hunter's candidate plus compact context and must return **strict JSON**, which is validated by Pydantic (`AnalystDecision`). On invalid JSON it retries once, then falls back to `NO_TRADE`. Claude can only **refine or reject**: entry and SL are pinned to the Hunter's numbers, and targets are clamped to the candidate's range. Rate limits, timeouts and network errors show a friendly toast, and that setup is scored by the rule-based Analyst instead. Without a key, the rule-based Analyst is used throughout.
 
+## Real crypto prices (Binance, Coinbase, Kraken)
+
+In **Settings → Mode → Market data**, choose an exchange. The desk then runs on BTC, ETH, BNB, XRP, SOL, TRX, HYPE, ZEC, DOGE and LINK with live public prices. No account or API key is needed, and **no real orders are ever sent**: all trades are paper trades. The choice is remembered after a restart.
+
+- Binance prices are in USDT. Coinbase does not list TRX. Kraken only publishes 2.5 days of 5M candles, so it cannot be used in the Backtest Lab.
+- Every entry pays the live spread and every order pays the exchange fee. The defaults are lowest-tier market-order fees; set your own with `BINANCE_FEE_PCT`, `COINBASE_FEE_PCT` and `KRAKEN_FEE_PCT` in `.env`.
+- Changing the market data closes open paper trades at their last price.
+- Short trades and positions larger than the balance assume a margin or futures account. Funding and borrowing costs are not included.
+- With default settings, the strategy **lost money on all ten coins after fees** over 60 days of Binance prices (Oct-Dec 2026).
+
 ## Switching from Demo to MetaTrader 5 (Windows only)
 
 1. Install and open **MetaTrader 5**, then log in to your **demo** account.
@@ -64,7 +74,7 @@ backend/
   config.py             .env settings (secrets never printed)
   agents/               base.py + one file per agent
   core/                 orchestrator, strategy, indicators, risk, paper_engine, mt5_client,
-                        demo_data, backtest, db, models, events
+                        demo_data, exchange, backtest, db, models, events
 frontend/src/
   components/ scenes/ views/ store/ lib/
 tests/                  strategy, risk, schema, MT5 bridge (mocked), optional MT5 integration
@@ -73,11 +83,17 @@ run.py                  one-command launcher
 
 ### Strategy rules (Hunter + AEGIS)
 - **Levels:** PDH/PDL, Asian range high/low, 4H swing highs/lows, equal highs/lows (15M clusters).
-- **Sweep:** the wick pierces the level by 10–25 pips (XAU) or 0.15–0.40% (BTC), coming from inside the range.
+- **Sweep:** the wick pierces the level by 10–25 pips (XAU) or 0.15–0.40% (crypto), coming from inside the range.
 - **Volatility scaling (XAU, experimental, off by default):** set **XAU normal candle range** above 0 and sweep depths and the SL buffer widen by (average 5M range over the previous day) ÷ that value, never below 1×. A value of 0.85 did worse than fixed distances on held-out real gold data.
 - **Displacement:** a close back inside within 3 candles, with a body ≥ 1.2× the 20-candle average (a volume spike counts as a bonus).
-- **Entry / exits:** entry on the confirmation close; SL beyond the wick plus 5 pips (XAU) or 0.1% (BTC); TP1 at 1:2; TP2 at the next liquidity pool (≥ 1:3).
+- **Entry / exits:** entry on the confirmation close; SL beyond the wick plus 5 pips (XAU) or 0.1% (crypto); TP1 at 1:2; TP2 at the next liquidity pool (≥ 1:3).
 - **AEGIS vetoes:** spread, risk per trade (1% default, 2% maximum, automatic lot sizing), 4% daily drawdown kill, max open trades, RR ≥ 1:2, confidence ≥ 7, session filter (gold: London/NY), news-hour filter, duplicate/cooldown, kill switch.
+
+### Shared and per-symbol settings
+- **Settings → AEGIS guardrails** holds the settings shared by every symbol.
+- The **Strategy** tab (top bar) shows what each symbol trades, switches a symbol on or off, gives it its own values, and tests it on 60 days of real prices with spread and fees. Values a symbol does not own follow the shared ones.
+- Account limits (daily loss, open trades, max risk, news and session filters) are always shared.
+- **Max trading cost** vetoes a trade when fees plus spread exceed that share of the money risked (`0.25` = a quarter, `0` = off).
 
 ## Tests
 

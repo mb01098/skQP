@@ -26,10 +26,12 @@ def run_backtest(
     candles: Optional[list[dict]] = None,
     seed: int = 42,
     progress: Optional[Callable[[float], None]] = None,
+    fee_pct: float = 0.0,
 ) -> dict:
     """Run a full backtest and return stats, equity curve, trade markers and monthly returns.
 
-    Candles may carry a ``spread`` (price units, from MT5 history); it is then charged on every entry.
+    Candles may carry a ``spread`` (price units); it is then charged on every entry.
+    ``fee_pct`` is the exchange fee per order.
     """
     t0 = time.time()
     if candles is None:
@@ -65,14 +67,14 @@ def run_backtest(
         if i % 24 == 0 or not levels:
             levels = map_liquidity(df.iloc[max(0, i - 600) : i - params.confirm_candles], instrument, params)
         for setup in detect_at(df, i, levels, instrument, params):
-            dec = mock_decision(setup)
+            dec = mock_decision(setup, params)
             cost = max(spreads.get(ts, usual), usual)
             checks, vol, _ = evaluate(
                 rules, gs, instrument=instrument, direction=setup.direction, entry=setup.entry_price, stop=setup.stop_loss,
                 tp1=setup.take_profit_1, confidence=dec.confidence_score, session=setup.session, spread_points=cost / point if spreads else typical_spread,
                 equity=engine.equity(), open_trades=len(engine.positions), signal_id=setup.signal_id,
                 level_key=f"{instrument}:{setup.level.name}", candle_hour_utc=datetime.fromtimestamp(ts, tz=timezone.utc).hour,
-                analyst_bias=dec.bias, now=float(ts),
+                analyst_bias=dec.bias, now=float(ts), fee_pct=fee_pct,
             )
             gs.processed_ids.add(setup.signal_id)
             failed = [ch for ch in checks if not ch.passed]
@@ -83,7 +85,7 @@ def run_backtest(
                 continue
             gs.recent_signals[f"{instrument}:{setup.level.name}"] = float(ts)
             engine.open(signal_id=setup.signal_id, instrument=instrument, direction=setup.direction, volume=vol,
-                        price=setup.entry_price + (cost if setup.direction == "LONG" else -cost), sl=setup.stop_loss, tp1=setup.take_profit_1, tp2=setup.take_profit_2, ts=ts)
+                        price=setup.entry_price + (cost if setup.direction == "LONG" else -cost), sl=setup.stop_loss, tp1=setup.take_profit_1, tp2=setup.take_profit_2, ts=ts, fee_pct=fee_pct)
             decisions["taken"] += 1
             markers.append({"time": ts, "type": "entry", "direction": setup.direction, "price": setup.entry_price, "level": setup.level.name})
         if i % 12 == 0:
@@ -113,7 +115,7 @@ def run_backtest(
 
     final = engine.equity()
     return {
-        "instrument": instrument, "days": days, "candles": n, "spread_charged": bool(spreads), "elapsed_s": round(time.time() - t0, 2),
+        "instrument": instrument, "days": days, "candles": n, "spread_charged": bool(spreads), "fee_pct": fee_pct, "elapsed_s": round(time.time() - t0, 2),
         "stats": {
             "trades": len(trades), "win_rate": round(len([p for p in pnls if p > 0]) / len(pnls) * 100, 1) if pnls else 0.0,
             "profit_factor": round(gross_win / gross_loss, 2) if gross_loss else (round(gross_win, 2) if gross_win else 0.0),

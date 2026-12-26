@@ -40,22 +40,29 @@ class PaperEngine:
 
     # ------------------------------------------------------------ orders
     def open(self, *, signal_id: str, instrument: str, direction: str, volume: float, price: float,
-             sl: float, tp1: float, tp2: float, ts: Optional[float] = None) -> Position:
+             sl: float, tp1: float, tp2: float, ts: Optional[float] = None, fee_pct: float = 0.0) -> Position:
         pos = Position(
             id=uuid.uuid4().hex[:10], signal_id=signal_id, instrument=instrument, direction=direction,  # type: ignore[arg-type]
             volume=volume, initial_volume=volume, entry_price=price, stop_loss=sl, initial_stop=sl,
-            take_profit_1=tp1, take_profit_2=tp2, opened_at=ts or time.time(),
+            take_profit_1=tp1, take_profit_2=tp2, opened_at=ts or time.time(), fee_pct=fee_pct,
         )
+        fee = self._fee(pos, price, volume)
+        self.balance -= fee
+        pos.realized_pnl = round(-fee, 2)
         self.positions[pos.id] = pos
-        log.info("PAPER open %s %s %.2f @ %.2f SL %.2f TP1 %.2f TP2 %.2f", instrument, direction, volume, price, sl, tp1, tp2)
+        log.info("PAPER open %s %s %g @ %g SL %g TP1 %g TP2 %g", instrument, direction, volume, price, sl, tp1, tp2)
         return pos
 
     def _pnl(self, pos: Position, price: float, volume: float) -> float:
         sign = 1 if pos.direction == "LONG" else -1
         return (price - pos.entry_price) * sign * volume * SPECS[pos.instrument].contract_size
 
+    @staticmethod
+    def _fee(pos: Position, price: float, volume: float) -> float:
+        return price * volume * SPECS[pos.instrument].contract_size * pos.fee_pct / 100
+
     def _close(self, pos: Position, price: float, reason: str, ts: float) -> None:
-        pnl = self._pnl(pos, price, pos.volume)
+        pnl = self._pnl(pos, price, pos.volume) - self._fee(pos, price, pos.volume)
         self.balance += pnl
         pos.realized_pnl = round(pos.realized_pnl + pnl, 2)
         pos.unrealized_pnl = 0.0
@@ -98,7 +105,7 @@ class PaperEngine:
                 half = normalize_volume(pos.volume / 2, spec.volume_min, spec.volume_step, pos.volume)
                 pos.tp1_hit = True
                 if 0 < half < pos.volume:
-                    pnl = self._pnl(pos, pos.take_profit_1, half)
+                    pnl = self._pnl(pos, pos.take_profit_1, half) - self._fee(pos, pos.take_profit_1, half)
                     self.balance += pnl
                     pos.realized_pnl = round(pos.realized_pnl + pnl, 2)
                     pos.volume = round(pos.volume - half, 2)

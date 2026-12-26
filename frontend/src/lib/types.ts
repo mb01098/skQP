@@ -1,7 +1,8 @@
 export type AgentName = "Scout" | "Cartographer" | "Hunter" | "Analyst" | "Guardian" | "Executioner" | "Chronicler";
 export type AgentStatus = "ok" | "skip" | "veto" | "error";
-export type Instrument = "XAUUSD" | "BTCUSD";
-export type ViewId = "constellation" | "chart" | "signals" | "backtest" | "journal" | "settings";
+export type Instrument = string; // e.g. XAUUSD, BTCUSD; the backend lists what the current market data offers
+export interface Exchange { id: string; label: string; instruments: Instrument[]; fee_pct: number }
+export type ViewId = "constellation" | "chart" | "signals" | "backtest" | "journal" | "settings" | "strategy";
 
 export interface AgentResult {
   agent: AgentName;
@@ -105,14 +106,22 @@ export interface SessionInfo { session: string; utc: string; ist: string; day_pr
 
 export interface Rules {
   risk_per_trade_pct: number; max_risk_per_trade_pct: number; daily_drawdown_kill_pct: number; max_open_trades: number;
-  min_rr: number; min_confidence: number; spread_limit_xau_points: number; spread_limit_btc_points: number;
-  session_filter: boolean; allowed_sessions_xau: string[]; cooldown_minutes: number; news_filter: boolean; news_hours_utc: number[];
+  min_rr: number; min_confidence: number; spread_limit_xau_points: number; spread_limit_btc_points: number; spread_limit_crypto_pct: number;
+  max_cost_r: number; session_filter: boolean; allowed_sessions_xau: string[]; cooldown_minutes: number; news_filter: boolean; news_hours_utc: number[];
 }
 
 export interface Params {
   xau_min_depth_pips: number; xau_max_depth_pips: number; btc_min_depth_pct: number; btc_max_depth_pct: number;
   displacement_mult: number; confirm_candles: number; xau_sl_buffer_pips: number; btc_sl_buffer_pct: number;
   tp1_rr: number; tp2_min_rr: number; body_lookback: number; volume_spike_mult: number; eq_tolerance_pips: number; eq_tolerance_pct: number; xau_ref_range: number;
+}
+
+/** One symbol's own settings; anything missing follows the shared ones. */
+export interface SymbolSettings { enabled: boolean; rules: Partial<Record<keyof Rules, number>>; params: Partial<Record<keyof Params, number>> }
+
+/** A symbol's latest backtest on real prices, with the settings it used. */
+export interface SymbolTest {
+  source: string; days: number; at: number; return_pct: number; trades: number; profit_factor: number; max_drawdown_pct: number; rules: Rules; params: Params;
 }
 
 export interface Toast { id: number; level: "success" | "info" | "warning" | "error"; title: string; message: string }
@@ -122,7 +131,7 @@ export interface JournalRow {
 }
 
 export interface BacktestResult {
-  instrument: Instrument; days: number; candles: number; elapsed_s: number; source: "demo" | "mt5"; spread_charged: boolean;
+  instrument: Instrument; days: number; candles: number; elapsed_s: number; source: string; spread_charged: boolean; fee_pct: number;
   stats: { trades: number; win_rate: number; profit_factor: number; max_drawdown_pct: number; net_pnl: number; return_pct: number;
     avg_win: number; avg_loss: number; expectancy: number; final_equity: number; starting_balance: number };
   decisions: { taken: number; vetoed: number; skipped: number };
@@ -135,7 +144,7 @@ export interface BacktestResult {
 }
 
 export const AGENTS: { name: AgentName; role: string; color: string; blurb: string }[] = [
-  { name: "Scout", role: "Data", color: "#22d3ee", blurb: "Pulls 5M/15M/4H/Daily candles, spread and account state from MT5 or the demo feed." },
+  { name: "Scout", role: "Data", color: "#22d3ee", blurb: "Pulls 5M/15M/4H/Daily candles, spread and account state from MT5, a crypto exchange or the demo feed." },
   { name: "Cartographer", role: "Liquidity Mapper", color: "#38bdf8", blurb: "Maps PDH/PDL, Asian range, 4H swings and equal highs/lows where stops rest." },
   { name: "Hunter", role: "Sweep Detector", color: "#a78bfa", blurb: "Detects a wick through a level plus a displacement close back inside the range." },
   { name: "Analyst", role: "Claude", color: "#8b5cf6", blurb: "Claude reviews the candidate and returns strict JSON. It can only refine or reject." },

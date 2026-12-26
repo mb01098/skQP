@@ -72,4 +72,10 @@ class Settings:
 settings = Settings()
 
 INSTRUMENTS: tuple[str, ...] = ("XAUUSD", "BTCUSD")
+# Largest coins by market cap (Dec 2026) without stablecoins, tokenised funds and exchange tokens that are not
+# traded widely. Monero is left out because Binance and Coinbase do not trade it; Chainlink takes its place.
+CRYPTO: tuple[str, ...] = ("BTCUSD", "ETHUSD", "BNBUSD", "XRPUSD", "SOLUSD", "TRXUSD", "HYPEUSD", "ZECUSD", "DOGEUSD", "LINKUSD")
+# Fee per market order in %, lowest-volume tier (Coinbase: US accounts). Set yours in .env.
+EXCHANGE_FEE_PCT: dict[str, float] = {"binance": _float("BINANCE_FEE_PCT", 0.10), "coinbase": _float("COINBASE_FEE_PCT", 0.90),
+                                      "kraken": _float("KRAKEN_FEE_PCT", 0.80)}
 CONFIRM_PHRASE = "I UNDERSTAND THE RISK"

@@ -11,6 +11,7 @@ export function CommandPalette() {
   const t = useT();
   const open = useStore((s) => s.paletteOpen);
   const set = useStore((s) => s.set);
+  const instruments = useStore((s) => s.instruments);
   const [q, setQ] = useState("");
   const [idx, setIdx] = useState(0);
 
@@ -23,17 +24,17 @@ export function CommandPalette() {
       { id: "s", label: "Go to Signals", hint: "View", run: go("signals") },
       { id: "b", label: "Go to Backtest Lab", hint: "View", run: go("backtest") },
       { id: "j", label: "Go to Journal", hint: "View", run: go("journal") },
+      { id: "strat", label: "Go to Strategy", hint: "View", run: go("strategy") },
       { id: "st", label: "Go to Settings & Guardrails", hint: "View", run: go("settings") },
       { id: "demo", label: "Run Demo Scenario", hint: "Action", run: () => void post("/api/demo/scenario", {}) },
-      { id: "xau", label: "Switch instrument: XAUUSD", hint: "Market", run: () => st().set({ instrument: "XAUUSD" }) },
-      { id: "btc", label: "Switch instrument: BTCUSD", hint: "Market", run: () => st().set({ instrument: "BTCUSD" }) },
+      ...instruments.map((i) => ({ id: i, label: `Switch instrument: ${i}`, hint: "Market", run: () => st().set({ instrument: i }) })),
       { id: "mode", label: "Toggle Beginner / Pro", hint: "Display", run: () => st().toggle("beginner") },
       { id: "snd", label: "Toggle sound", hint: "Display", run: () => st().toggle("sound") },
       { id: "2d", label: "Toggle 2D (low-power) mode", hint: "Display", run: () => st().toggle("force2D") },
       { id: "tour", label: "Replay onboarding tour", hint: "Help", run: () => st().set({ tourOpen: true }) },
       { id: "review", label: "Generate AI daily review", hint: "Journal", run: () => void post("/api/review", {}) },
     ];
-  }, []);
+  }, [instruments]);
 
   const list = cmds.filter((c) => t(c.label).toLowerCase().includes(q.toLowerCase()));
 

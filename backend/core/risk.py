@@ -25,6 +25,8 @@ class RiskRules:
     min_confidence: int = 7
     spread_limit_xau_points: float = 35.0
     spread_limit_btc_points: float = 3000.0
+    spread_limit_crypto_pct: float = 0.10  # every coin except BTC, in % of price
+    max_cost_r: float = 0.0  # fees + spread as a share of the risked amount; 0 = off
     session_filter: bool = True
     allowed_sessions_xau: list[str] = field(default_factory=lambda: ["LONDON", "NEW_YORK"])
     cooldown_minutes: int = 30
@@ -50,9 +52,11 @@ class RiskRules:
             errs.append("Max open trades must be between 1 and 10.")
         if float(merged["min_rr"]) < 1.0:
             errs.append("Minimum RR cannot be below 1:1.")
+        if not 0 <= float(merged["max_cost_r"]) <= 2:
+            errs.append("Maximum trading cost must be between 0 and 2 (share of the risk).")
         if not 1 <= int(merged["min_confidence"]) <= 10:
             errs.append("Minimum confidence must be between 1 and 10.")
-        if float(merged["spread_limit_xau_points"]) <= 0 or float(merged["spread_limit_btc_points"]) <= 0:
+        if float(merged["spread_limit_xau_points"]) <= 0 or float(merged["spread_limit_btc_points"]) <= 0 or float(merged["spread_limit_crypto_pct"]) <= 0:
             errs.append("Spread limits must be positive.")
         if int(merged["cooldown_minutes"]) < 0:
             errs.append("Cooldown cannot be negative.")
@@ -147,6 +151,8 @@ def evaluate(
     tick_value: Optional[float] = None,
     tick_size: Optional[float] = None,
     now: Optional[float] = None,
+    fee_pct: float = 0.0,
+    enabled: bool = True,
 ) -> tuple[list[Check], float, float]:
     """Run every AEGIS check. Returns (checks, volume, risk_amount). Approved iff all checks pass."""
     now = now or time.time()
@@ -155,11 +161,18 @@ def evaluate(
 
     checks.append(Check("Kill switch", not state.kill_switch, "Kill switch engaged: no new orders." if state.kill_switch else "Off"))
 
+    if not enabled:
+        checks.append(Check("Symbol on", False, f"{instrument} is switched off in Strategy."))
+
     bias_ok = analyst_bias != "NO_TRADE"
     checks.append(Check("Analyst bias", bias_ok, "Analyst returned NO_TRADE." if not bias_ok else analyst_bias))
 
-    limit = rules.spread_limit_xau_points if instrument == "XAUUSD" else rules.spread_limit_btc_points
-    checks.append(Check("Spread", spread_points <= limit, f"{spread_points:.0f} pts (limit {limit:.0f})"))
+    if instrument in ("XAUUSD", "BTCUSD"):
+        limit = rules.spread_limit_xau_points if instrument == "XAUUSD" else rules.spread_limit_btc_points
+        checks.append(Check("Spread", spread_points <= limit, f"{spread_points:.0f} pts (limit {limit:.0f})"))
+    else:
+        pct = spread_points * spec.point / entry * 100
+        checks.append(Check("Spread", pct <= rules.spread_limit_crypto_pct, f"{pct:.3f}% (limit {rules.spread_limit_crypto_pct:g}%)"))
 
     dd = 0.0
     if state.day_start_equity > 0:
@@ -172,6 +185,11 @@ def evaluate(
     rr = abs(tp1 - entry) / risk if risk > 0 else 0.0
     geom_ok = (direction == "LONG" and stop < entry < tp1) or (direction == "SHORT" and stop > entry > tp1)
     checks.append(Check("Risk:Reward", geom_ok and rr + 1e-9 >= rules.min_rr, f"1:{rr:.2f} (min 1:{rules.min_rr:g})" if geom_ok else "Invalid SL/TP geometry"))
+
+    if rules.max_cost_r > 0 and risk > 0:
+        # one spread, the entry fee and the exit fee, against the distance to the stop
+        cost_r = (spread_points * spec.point + 2 * entry * fee_pct / 100) / risk
+        checks.append(Check("Trading costs", cost_r <= rules.max_cost_r, f"{cost_r * 100:.0f}% of the risk (max {rules.max_cost_r * 100:.0f}%)"))
 
     checks.append(Check("Confidence", confidence >= rules.min_confidence, f"{confidence}/10 (min {rules.min_confidence})"))
 

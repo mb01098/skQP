@@ -48,7 +48,7 @@ export function SessionBadge() {
 }
 
 export function TopBar() {
-  const { beginner, sound, toggle, set, wsConnected, dataSource } = useStore();
+  const { beginner, sound, toggle, set, wsConnected, dataSource, view, setView } = useStore();
   const { language, setLanguage } = useStore();
   const t = useT();
   const runScenario = async () => {
@@ -76,6 +76,9 @@ export function TopBar() {
         >
           ▶ {t("Run Demo Scenario")}
         </motion.button>
+        <button onClick={() => setView("strategy")} data-cursor="Open" aria-pressed={view === "strategy"} className={`btn-ghost px-2.5 py-1.5 text-xs ${view === "strategy" ? "text-cyan-200 shadow-glow" : ""}`}>
+          {t("Strategy")}
+        </button>
         <button onClick={() => toggle("beginner")} data-cursor="Toggle" className="btn-ghost px-2.5 py-1.5 text-xs">
           <span className={beginner ? "text-cyan-200" : "text-slate-500"}>{t("Beginner")}</span>
           <span className="text-slate-600">/</span>

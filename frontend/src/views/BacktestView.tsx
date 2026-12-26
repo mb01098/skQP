@@ -5,7 +5,7 @@ import { Glass } from "../components/Glass";
 import { CountUp, EquityCurve } from "../components/Metrics";
 import { post } from "../lib/api";
 import { usd } from "../lib/format";
-import type { BacktestResult, Instrument } from "../lib/types";
+import type { BacktestResult } from "../lib/types";
 import { useT } from "../lib/i18n";
 
 function Heatmap({ rows }: { rows: BacktestResult["monthly"] }) {
@@ -32,12 +32,21 @@ function Heatmap({ rows }: { rows: BacktestResult["monthly"] }) {
 
 export function BacktestView() {
   const t = useT();
-  const [instrument, setInstrument] = useState<Instrument>("XAUUSD");
+  const [instrument, setInstrument] = useState("XAUUSD");
   const [days, setDays] = useState(45);
   const [seed, setSeed] = useState(42);
   const mt5On = useStore((s) => !!s.mt5?.connected);
-  const [picked, setPicked] = useState<"demo" | "mt5" | null>(null);
-  const source = mt5On ? picked ?? "mt5" : "demo"; // real prices by default whenever MT5 is connected
+  const [picked, setPicked] = useState<string | null>(null);
+  const exchanges = useStore((s) => s.exchanges);
+  const dataSource = useStore((s) => s.dataSource);
+  const live = exchanges.some((x) => x.id === dataSource) && dataSource !== "kraken" ? dataSource : null;
+  const wanted = picked ?? live ?? "mt5"; // real prices by default whenever they are available
+  const source = wanted === "mt5" && !mt5On ? "demo" : wanted;
+  const exchange = exchanges.find((x) => x.id === source);
+  const instruments = exchange?.instruments ?? ["XAUUSD", "BTCUSD"];
+  useEffect(() => {
+    if (!instruments.includes(instrument)) setInstrument(instruments[0]);
+  }, [source, exchanges]);
   const [running, setRunning] = useState(false);
   const [res, setRes] = useState<BacktestResult | null>(null);
   const [replay, setReplay] = useState(0);
@@ -87,8 +96,8 @@ export function BacktestView() {
         <div className="mt-3 flex flex-wrap items-end gap-4">
           <div>
             <div className="label mb-1">{t("Instrument")}</div>
-            <div className="flex gap-1.5">
-              {(["XAUUSD", "BTCUSD"] as Instrument[]).map((i) => (
+            <div className="flex flex-wrap gap-1.5">
+              {instruments.map((i) => (
                 <button key={i} onClick={() => setInstrument(i)} className={`rounded-lg px-3 py-1.5 text-xs ${instrument === i ? "bg-violet-500/20 text-white shadow-violet" : "btn-ghost"}`}>{i}</button>
               ))}
             </div>
@@ -96,9 +105,10 @@ export function BacktestView() {
           <div>
             <div className="label mb-1">{t("Prices")}</div>
             <div className="flex gap-1.5">
-              {(["mt5", "demo"] as const).map((x) => (
+              {/* Kraken only publishes 2.5 days of 5M candles, too few for a backtest */}
+              {[...exchanges.filter((x) => x.id !== "kraken").map((x) => x.id), "mt5", "demo"].map((x) => (
                 <button key={x} onClick={() => setPicked(x)} disabled={x === "mt5" && !mt5On}
-                  className={`rounded-lg px-3 py-1.5 text-xs disabled:opacity-40 ${source === x ? "bg-violet-500/20 text-white shadow-violet" : "btn-ghost"}`}>{t(x === "mt5" ? "Real (MT5)" : "Synthetic")}</button>
+                  className={`rounded-lg px-3 py-1.5 text-xs disabled:opacity-40 ${source === x ? "bg-violet-500/20 text-white shadow-violet" : "btn-ghost"}`}>{exchanges.find((e) => e.id === x)?.label ?? t(x === "mt5" ? "Real (MT5)" : "Synthetic")}</button>
               ))}
             </div>
           </div>
@@ -119,6 +129,7 @@ export function BacktestView() {
             </div>
           )}
         </div>
+        {exchange && <p className="mt-3 text-[11.5px] text-cyan-100/80">{t("Real prices. Every order is charged today's spread and a fee of")} {exchange.fee_pct}%. {t("Short trades and position sizes above the balance assume a margin or futures account.")}</p>}
         {source === "demo" && <p className="mt-3 text-[11.5px] text-rose-300">{t("Synthetic prices contain planted winning sweeps. These results say nothing about real profit.")}</p>}
         <p className="mt-3 text-[11.5px] text-amber-200/80">{t("Backtests on synthetic or historical data do not guarantee future results. The Analyst uses rule-based scoring here for reproducibility.")}</p>
       </Glass>
@@ -145,7 +156,7 @@ export function BacktestView() {
               </motion.div>
             ))}
           </div>
-          <Glass className="p-4" title={`${t("Equity replay")} · ${t(res.source === "mt5" ? "Real (MT5)" : "Synthetic")} · ${res.instrument} · ${res.days} ${t("days")} · ${res.candles.toLocaleString()} ${t("candles")}`}
+          <Glass className="p-4" title={`${t("Equity replay")} · ${exchanges.find((x) => x.id === res.source)?.label ?? t(res.source === "mt5" ? "Real (MT5)" : "Synthetic")} · ${res.instrument} · ${res.days} ${t("days")} · ${res.candles.toLocaleString()} ${t("candles")}`}
             right={<button onClick={() => setRes({ ...res })} className="btn-ghost px-3 py-1 text-xs">↺ {t("Replay")}</button>}>
             <div className="mt-3"><EquityCurve points={shown} markers={markers} color="auto" height={220} /></div>
             <div className="mt-2 flex gap-4 text-[11px] text-slate-400">

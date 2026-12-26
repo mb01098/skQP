@@ -13,7 +13,9 @@ from typing import Optional
 
 from pydantic import ValidationError
 
+from ..core.indicators import SPECS, fmt_price
 from ..core.models import AgentResult, AgentStatus, AnalystDecision, Setup, SweepDetails, TradePlan
+from ..core.strategy import StrategyParams
 from .base import Agent, CycleContext
 
 log = logging.getLogger("quantpilot.analyst")
@@ -45,7 +47,7 @@ def _plan(setup: Setup) -> TradePlan:
                      take_profit_2=setup.take_profit_2, risk_reward_ratio=setup.risk_reward_ratio)
 
 
-def mock_decision(setup: Setup, params_mid: Optional[float] = None) -> AnalystDecision:
+def mock_decision(setup: Setup, params: Optional[StrategyParams] = None) -> AnalystDecision:
     """Deterministic rule-based scoring used when no API key is configured (and in backtests)."""
     score = 4.0
     dq = "strong" if setup.displacement_ratio >= 2.0 else ("moderate" if setup.displacement_ratio >= 1.5 else "weak")
@@ -54,29 +56,31 @@ def mock_decision(setup: Setup, params_mid: Optional[float] = None) -> AnalystDe
         score += 1
     if setup.level.strength >= 2 or "+" in setup.level.name:
         score += 1
-    session_ok = setup.session in ("LONDON", "NEW_YORK") or setup.instrument == "BTCUSD"
+    session_ok = setup.session in ("LONDON", "NEW_YORK") or setup.instrument != "XAUUSD"
     if session_ok:
         score += 1
-    lo, hi = (10 * setup.distance_scale, 25 * setup.distance_scale) if setup.extension_unit == "pips" else (0.15, 0.40)
-    mid = params_mid if params_mid is not None else (lo + hi) / 2
-    if abs(setup.extension_depth - mid) <= (hi - lo) * 0.3:
+    p = params or StrategyParams()
+    lo, hi = ((p.xau_min_depth_pips * setup.distance_scale, p.xau_max_depth_pips * setup.distance_scale) if setup.extension_unit == "pips"
+              else (p.btc_min_depth_pct, p.btc_max_depth_pct))
+    if abs(setup.extension_depth - (lo + hi) / 2) <= (hi - lo) * 0.3:
         score += 1
     conf = int(max(1, min(10, round(score))))
     unit = "pips" if setup.extension_unit == "pips" else "%"
     side_word = "sell-side" if setup.direction == "LONG" else "buy-side"
+    price = lambda v: fmt_price(setup.instrument, v)  # noqa: E731
     reasoning = (
-        f"Price ran {side_word} liquidity resting at {setup.level.name} ({setup.level.price:.2f}) by {setup.extension_depth:g}{unit} "
+        f"Price ran {side_word} liquidity resting at {setup.level.name} ({price(setup.level.price)}) by {setup.extension_depth:g}{unit} "
         f"and was rejected back inside the range. "
         f"The displacement candle body was {setup.displacement_ratio:.1f}x the average{' with a volume spike' if setup.volume_spike else ''}, "
         f"which suggests trapped breakout traders. "
-        f"Targeting 1:{setup.risk_reward_ratio:g} at TP1 with the stop beyond the sweep wick at {setup.stop_loss:.2f}."
+        f"Targeting 1:{setup.risk_reward_ratio:g} at TP1 with the stop beyond the sweep wick at {price(setup.stop_loss)}."
     )
     return AnalystDecision(
         instrument=setup.instrument, bias=_bias(setup), confidence_score=conf,  # type: ignore[arg-type]
-        htf_level_targeted=f"{setup.level.name} @ {setup.level.price:.2f}",
+        htf_level_targeted=f"{setup.level.name} @ {price(setup.level.price)}",
         sweep_details=SweepDetails(extension_depth=f"{setup.extension_depth:g} {unit}", displacement_quality=dq),
         trade_plan=_plan(setup), reasoning=reasoning,
-        invalidation_conditions=[f"5M close back beyond {setup.sweep_extreme:.2f} (sweep extreme)",
+        invalidation_conditions=[f"5M close back beyond {price(setup.sweep_extreme)} (sweep extreme)",
                                  "No follow-through within 3 candles", "High-impact news hour"],
     )
 
@@ -138,7 +142,8 @@ class AnalystAgent(Agent):
 
     def _prompt(self, ctx: CycleContext, setup: Setup) -> str:
         df = ctx.frames["5M"].tail(12)
-        recent = [[int(r.time), round(r.open, 2), round(r.high, 2), round(r.low, 2), round(r.close, 2)] for r in df.itertuples()]
+        d = SPECS[ctx.instrument].digits
+        recent = [[int(r.time), round(r.open, d), round(r.high, d), round(r.low, d), round(r.close, d)] for r in df.itertuples()]
         h4 = ctx.frames["4H"].tail(6)
         trend = "up" if len(h4) > 1 and h4["close"].iloc[-1] > h4["close"].iloc[0] else "down"
         return json.dumps({
@@ -174,6 +179,7 @@ class AnalystAgent(Agent):
         setup = ctx.setup
         assert setup is not None
         source = "rule-based mock"
+        params = ctx.services.params_for(ctx.instrument)
         notes: list[str] = []
         if self.client:
             import anthropic
@@ -182,25 +188,25 @@ class AnalystAgent(Agent):
                 decision = self._ask_claude(self._prompt(ctx, setup))
                 source = "Claude"
             except ValueError as exc:
-                decision = mock_decision(setup)
+                decision = mock_decision(setup, params)
                 decision.bias = "NO_TRADE"
                 decision.reasoning = f"Claude response could not be validated ({exc}); defaulting to NO_TRADE."
                 source = "Claude (invalid)"
             except anthropic.RateLimitError:
-                decision = mock_decision(setup)
+                decision = mock_decision(setup, params)
                 source = "rule-based fallback"
                 ctx.services.toast("warning", "Claude rate-limited", "The Analyst used rule-based scoring for this setup.")
             except anthropic.APITimeoutError:
-                decision = mock_decision(setup)
+                decision = mock_decision(setup, params)
                 source = "rule-based fallback"
                 ctx.services.toast("warning", "Claude timed out", "The Analyst used rule-based scoring for this setup.")
             except (anthropic.APIConnectionError, anthropic.APIStatusError) as exc:
-                decision = mock_decision(setup)
+                decision = mock_decision(setup, params)
                 source = "rule-based fallback"
                 code = getattr(exc, "status_code", "network")
                 ctx.services.toast("warning", "Claude unavailable", f"API error ({code}). Rule-based scoring used.")
         else:
-            decision = mock_decision(setup)
+            decision = mock_decision(setup, params)
         decision, notes = clamp_to_candidate(decision, setup)
         ctx.decision = decision
         if decision.bias == "NO_TRADE":

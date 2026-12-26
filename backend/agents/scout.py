@@ -1,7 +1,8 @@
-"""Scout: market data (5M/15M/4H/Daily), spread and account snapshot from MT5 or Demo."""
+"""Scout: market data (5M/15M/4H/Daily), spread and account snapshot from MT5, a crypto exchange or Demo."""
 from __future__ import annotations
 
-from ..core.indicators import resample, to_frame
+from ..core.exchange import EXCHANGES, ExchangeError
+from ..core.indicators import fmt_price, resample, to_frame
 from ..core.models import AgentResult, AgentStatus
 from .base import Agent, CycleContext
 
@@ -13,7 +14,15 @@ class ScoutAgent(Agent):
     def _run(self, ctx: CycleContext) -> AgentResult:
         svc = ctx.services
         source = svc.state.data_source
-        if source == "mt5" and svc.mt5.connected:
+        if source in EXCHANGES:
+            feed = svc.exchanges[source]
+            try:
+                candles = feed.rates(ctx.instrument)
+                ctx.spread_points = feed.spread_points(ctx.instrument) if candles else 0.0
+            except ExchangeError as exc:
+                ctx.halted = True
+                return AgentResult(agent=self.name, status=AgentStatus.ERROR, summary=f"{ctx.instrument}: {exc}")
+        elif source == "mt5" and svc.mt5.connected:
             candles = svc.mt5.rates(ctx.instrument, "M5", 2000)
             snap = svc.mt5.symbol_snapshot(ctx.instrument) or {}
             ctx.spread_points = float(snap.get("spread_points", 0.0))
@@ -22,6 +31,7 @@ class ScoutAgent(Agent):
             source = "demo"
             candles = svc.feed.candles(ctx.instrument, 2500)
             ctx.spread_points = svc.feed.spread_points(ctx.instrument)
+        ctx.source = source
         if len(candles) < 100:
             ctx.halted = True
             return AgentResult(agent=self.name, status=AgentStatus.ERROR, summary=f"Not enough {ctx.instrument} data ({len(candles)} candles).")
@@ -32,7 +42,7 @@ class ScoutAgent(Agent):
         last = candles[-1]
         return AgentResult(
             agent=self.name, status=AgentStatus.OK, confidence=1.0,
-            summary=f"{ctx.instrument} {last['close']:.2f} · spread {ctx.spread_points:.0f} pts · {len(candles)} bars ({source})",
+            summary=f"{ctx.instrument} {fmt_price(ctx.instrument, last['close'])} · spread {ctx.spread_points:.0f} pts · {len(candles)} bars ({source})",
             data={"source": source, "last": last, "spread_points": ctx.spread_points, "equity": ctx.equity,
                   "bars": {k: len(v) for k, v in ctx.frames.items()}},
         )

@@ -23,6 +23,7 @@ class CycleContext:
     services: Any  # backend.core.orchestrator.Services
     frames: dict[str, pd.DataFrame] = field(default_factory=dict)
     candles: list[dict] = field(default_factory=list)
+    source: str = "demo"  # where this cycle's prices came from
     spread_points: float = 0.0
     equity: float = 0.0
     tick_value: Optional[float] = None

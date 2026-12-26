@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type {
-  AgentName, AgentResult, Candle, CycleSummary, Instrument, Kpis, Mt5Deal, Mt5Health, Mt5LogRow, Mt5Position,
-  PaperPosition, Params, Rules, SessionInfo, Toast, ViewId,
+  AgentName, AgentResult, Candle, CycleSummary, Exchange, Instrument, Kpis, Mt5Deal, Mt5Health, Mt5LogRow, Mt5Position,
+  PaperPosition, Params, Rules, SessionInfo, SymbolSettings, SymbolTest, Toast, ViewId,
 } from "../lib/types";
 import { safeStorage } from "../lib/storage";
 
@@ -31,6 +31,9 @@ interface State {
   wsConnected: boolean;
   selectedAgent: AgentName | null;
   instrument: Instrument;
+  instruments: Instrument[];
+  exchanges: Exchange[];
+  prices: Record<Instrument, number>;
   confettiKey: number;
   mt5Pulse: number;
   tourOpen: boolean;
@@ -47,6 +50,8 @@ interface State {
   session: SessionInfo | null;
   rules: Rules | null;
   params: Params | null;
+  symbols: Record<Instrument, SymbolSettings>;
+  tests: Record<Instrument, SymbolTest>;
   mt5: Mt5Health | null;
   mt5Positions: Mt5Position[];
   mt5Deals: Mt5Deal[];
@@ -89,6 +94,9 @@ export const useStore = create<State>((set, get) => ({
   wsConnected: false,
   selectedAgent: null,
   instrument: "XAUUSD",
+  instruments: ["XAUUSD", "BTCUSD"],
+  exchanges: [],
+  prices: {},
   confettiKey: 0,
   mt5Pulse: 0,
   tourOpen: false,
@@ -104,6 +112,8 @@ export const useStore = create<State>((set, get) => ({
   session: null,
   rules: null,
   params: null,
+  symbols: {},
+  tests: {},
   mt5: null,
   mt5Positions: [],
   mt5Deals: [],
@@ -151,10 +161,11 @@ export const useStore = create<State>((set, get) => ({
     }),
   appendCandle: (i, c) =>
     set((s) => {
+      const prices = { ...s.prices, [i]: c.close };
       const arr = s.candles[i];
-      if (!arr) return {};
+      if (!arr) return { prices };
       const last = arr[arr.length - 1];
-      if (last && last.time >= c.time) return {};
-      return { candles: { ...s.candles, [i]: [...arr.slice(-1500), c] } };
+      if (last && last.time >= c.time) return { prices };
+      return { prices, candles: { ...s.candles, [i]: [...arr.slice(-1500), c] } };
     }),
 }));
