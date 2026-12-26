@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { lazy, Suspense, useEffect, useRef } from "react";
 import { useStore } from "./store/useStore";
 import { connectLive, loadCandles } from "./lib/live";
@@ -72,14 +72,13 @@ function Desk() {
       <Banner />
       <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 pb-[112px] xl:grid-cols-[minmax(0,1fr)_400px] xl:overflow-hidden">
         <section className="relative min-h-[560px] xl:min-h-0">
-          <AnimatePresence mode="wait">
-            <motion.div key={view} className="h-full" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}
-              transition={{ type: "spring", stiffness: 260, damping: 28 }}>
-              <ErrorBoundary label={`the ${view} view`}>
-                <Suspense fallback={<div className="skeleton h-full rounded-2xl" />}><View id={view} /></Suspense>
-              </ErrorBoundary>
-            </motion.div>
-          </AnimatePresence>
+          {/* no exit animation: waiting for it left the page blank after Settings */}
+          <motion.div key={view} className="h-full" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}
+            transition={{ type: "spring", stiffness: 260, damping: 28 }}>
+            <ErrorBoundary label={`the ${view} view`}>
+              <Suspense fallback={<div className="skeleton h-full rounded-2xl" />}><View id={view} /></Suspense>
+            </ErrorBoundary>
+          </motion.div>
         </section>
         <aside ref={rail} className="min-h-0 overflow-y-auto pr-0.5">
           <div className="flex flex-col gap-3 pb-2">
