@@ -2,7 +2,7 @@ import { useEffect, useRef } from "react";
 import { useStore } from "../store/useStore";
 import { prefersReducedMotion } from "../lib/format";
 
-const COLORS = ["#22d3ee", "#8b5cf6", "#10b981", "#f472b6", "#facc15"];
+const COLORS = ["#fb923c", "#f43f5e", "#10b981", "#f472b6", "#facc15"];
 
 /** Light confetti burst fired whenever a take-profit is hit. */
 export function Confetti() {

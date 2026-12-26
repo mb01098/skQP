@@ -49,7 +49,7 @@ def env_port() -> int:
     for line in (ROOT / ".env").read_text(encoding="utf-8").splitlines():
         if line.strip().startswith("API_PORT="):
             return int(line.split("=", 1)[1].split("#")[0].strip())
-    return 8765
+    return 8766
 
 
 def ensure_setup() -> None:
@@ -80,7 +80,7 @@ def wait_for(url: str, timeout: float = 90) -> bool:
 def main() -> int:
     ensure_setup()
     port = env_port()
-    frontend_port = int(os.getenv("QP_FRONTEND_PORT", "5173"))
+    frontend_port = int(os.getenv("QP_FRONTEND_PORT", "5174"))
     api_url = f"http://127.0.0.1:{port}/api/health"
     web_url = f"http://127.0.0.1:{frontend_port}/"
     api_already_running = wait_for(api_url, timeout=1)

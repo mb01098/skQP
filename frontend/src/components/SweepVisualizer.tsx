@@ -140,7 +140,7 @@ export function SweepVisualizer({ setup, candles, height = 300 }: { setup?: Setu
   const burst = s2 > 0.55;
   const ladder = [
     { k: "TP2", v: m.tp2, c: "#34d399" }, { k: "TP1", v: m.tp1, c: "#10b981" },
-    { k: "ENTRY", v: m.entry, c: "#22d3ee" }, { k: "SL", v: m.sl, c: "#f43f5e" },
+    { k: "ENTRY", v: m.entry, c: "#fb923c" }, { k: "SL", v: m.sl, c: "#f43f5e" },
   ];
 
   return (
@@ -155,14 +155,14 @@ export function SweepVisualizer({ setup, candles, height = 300 }: { setup?: Setu
       <svg viewBox={`0 0 ${W} ${H}`} className="mt-2 w-full" style={{ height: H }}>
         <defs>
           <linearGradient id="pool" x1="0" x2="0" y1={bear ? "1" : "0"} y2={bear ? "0" : "1"}>
-            <stop offset="0" stopColor="#22d3ee" stopOpacity="0.32" />
-            <stop offset="1" stopColor="#22d3ee" stopOpacity="0" />
+            <stop offset="0" stopColor="#fb923c" stopOpacity="0.32" />
+            <stop offset="1" stopColor="#fb923c" stopOpacity="0" />
           </linearGradient>
         </defs>
         {/* liquidity pool glow */}
         <motion.rect x={0} width={W - 100} y={bear ? y(m.level) - 34 : y(m.level)} height={34} fill="url(#pool)"
           animate={{ opacity: s2 > 0.6 ? 0.15 : 0.3 + 0.5 * s1 }} />
-        <line x1={0} x2={W - 100} y1={y(m.level)} y2={y(m.level)} stroke="#22d3ee" strokeDasharray="5 4" strokeWidth="1.3" opacity={0.4 + 0.6 * s1} />
+        <line x1={0} x2={W - 100} y1={y(m.level)} y2={y(m.level)} stroke="#fb923c" strokeDasharray="5 4" strokeWidth="1.3" opacity={0.4 + 0.6 * s1} />
         <text x={8} y={y(m.level) + (bear ? -40 : 48)} fill="#67e8f9" fontSize="11" fontFamily="JetBrains Mono" opacity={s1}>
           {translate(bear ? "BUY-STOPS RESTING ABOVE" : "SELL-STOPS RESTING BELOW")} · {px(m.level, m.instrument)}
         </text>

@@ -18,8 +18,8 @@ python run.py                                                                   
 
 | Service  | URL |
 |----------|-----|
-| App      | http://localhost:5173 |
-| API      | http://127.0.0.1:8765/api/health (WebSocket at `/ws`) |
+| App      | http://localhost:5174 |
+| API      | http://127.0.0.1:8766/api/health (WebSocket at `/ws`) |
 
 Press `Ctrl+C` to stop both. To restart, run `python run.py` again.
 
@@ -142,5 +142,5 @@ set QP_MT5_INTEGRATION=1 && .venv\Scripts\python -m pytest tests/test_mt5_integr
 | "Mapped to ... which is not BTCUSD/XAUUSD" | The mapped symbol is another product (for example `GOLD` can be Barrick Gold stock). Choose the right one, or ignore it if your broker does not offer that market. |
 | "Algo Trading is disabled" | Click the **Algo Trading** button in MT5 so it turns green. |
 | Symbol not available | Choose the broker's name under **Settings → MT5 symbols**. |
-| Port already in use | Change `API_PORT` in `.env` (default 8765). Vite uses 5173. |
+| Port already in use | Change `API_PORT` in `.env` (default 8766). Vite uses 5174. |
 | 3D looks slow | Turn on **Settings → Display → 2D low-power layout** (mobile and weak GPUs switch automatically). |

@@ -48,7 +48,7 @@ function LiveChart() {
       grid: { vertLines: { color: "rgba(255,255,255,.035)" }, horzLines: { color: "rgba(255,255,255,.035)" } },
       rightPriceScale: { borderColor: "rgba(255,255,255,.08)" },
       timeScale: { borderColor: "rgba(255,255,255,.08)", timeVisible: true, secondsVisible: false },
-      crosshair: { vertLine: { color: "rgba(34,211,238,.4)" }, horzLine: { color: "rgba(34,211,238,.4)" } },
+      crosshair: { vertLine: { color: "rgba(251,146,60,.4)" }, horzLine: { color: "rgba(251,146,60,.4)" } },
     });
     series.current = c.addCandlestickSeries({
       upColor: "#10b981", downColor: "#f43f5e", wickUpColor: "#10b981", wickDownColor: "#f43f5e", borderVisible: false,
@@ -88,7 +88,7 @@ function LiveChart() {
     timers.current.forEach(clearTimeout);
     timers.current = [];
     cycle.levels.slice(-14).forEach((lv) => {
-      lines.current.push(s.createPriceLine({ price: lv.price, color: lv.side === "high" ? "rgba(34,211,238,.55)" : "rgba(167,139,250,.55)",
+      lines.current.push(s.createPriceLine({ price: lv.price, color: lv.side === "high" ? "rgba(251,146,60,.55)" : "rgba(167,139,250,.55)",
         lineWidth: 1, lineStyle: LineStyle.Dotted, axisLabelVisible: false, title: lv.name }));
     });
     const st = cycle.setup;
@@ -98,7 +98,7 @@ function LiveChart() {
       markers.push({ time: st.confirm_time as UTCTimestamp, position: st.direction === "SHORT" ? "aboveBar" : "belowBar", color: "#fbbf24",
         shape: st.direction === "SHORT" ? "arrowDown" : "arrowUp", text: `${st.direction} ${cycle.outcome === "taken" ? "✓" : cycle.outcome}` });
       const ladder = [
-        { price: st.entry_price, color: "#22d3ee", title: "ENTRY", style: LineStyle.Solid },
+        { price: st.entry_price, color: "#fb923c", title: "ENTRY", style: LineStyle.Solid },
         { price: st.stop_loss, color: "#f43f5e", title: "SL", style: LineStyle.Dashed },
         { price: st.take_profit_1, color: "#10b981", title: "TP1", style: LineStyle.Dashed },
         { price: st.take_profit_2, color: "#34d399", title: "TP2", style: LineStyle.Dashed },

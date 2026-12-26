@@ -33,7 +33,7 @@ export function SessionBadge() {
   const cx = 22 + Math.cos(ang) * 18;
   const cy = 22 - Math.sin(ang) * 14;
   const night = p < 0.25 || p > 0.875;
-  const color = s.session === "LONDON" ? "#22d3ee" : s.session === "NEW_YORK" ? "#8b5cf6" : s.session === "ASIAN" ? "#f59e0b" : "#64748b";
+  const color = s.session === "LONDON" ? "#fb923c" : s.session === "NEW_YORK" ? "#f43f5e" : s.session === "ASIAN" ? "#f59e0b" : "#64748b";
   return (
     <div data-cursor="Session" className="glass flex items-center gap-2 rounded-xl px-2.5 py-1">
       <svg width="44" height="26" viewBox="0 0 44 26" aria-hidden>

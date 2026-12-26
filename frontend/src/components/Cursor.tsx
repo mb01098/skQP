@@ -61,7 +61,7 @@ export function Cursor() {
             continue;
           }
           ctx.beginPath();
-          ctx.fillStyle = `rgba(34,211,238,${p.life * 0.35})`;
+          ctx.fillStyle = `rgba(251,146,60,${p.life * 0.35})`;
           ctx.arc(p.x, p.y, 1.6 * p.life + 0.4, 0, Math.PI * 2);
           ctx.fill();
         }
@@ -85,7 +85,7 @@ export function Cursor() {
     <>
       <canvas ref={canvas} className="pointer-events-none fixed inset-0 z-[9997]" style={{ width: "100vw", height: "100vh" }} />
       <motion.div className="pointer-events-none fixed left-0 top-0 z-[9999]" style={{ x, y }}>
-        <div className="-translate-x-1/2 -translate-y-1/2 h-2 w-2 rounded-full bg-cyan-300 shadow-[0_0_12px_3px_rgba(34,211,238,.8)]" />
+        <div className="-translate-x-1/2 -translate-y-1/2 h-2 w-2 rounded-full bg-cyan-300 shadow-[0_0_12px_3px_rgba(251,146,60,.8)]" />
       </motion.div>
       <motion.div className="pointer-events-none fixed left-0 top-0 z-[9998]" style={{ x: rx, y: ry }}>
         <motion.div

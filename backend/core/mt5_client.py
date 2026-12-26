@@ -12,6 +12,7 @@ Safety properties enforced here (not in the UI):
 from __future__ import annotations
 
 import logging
+import os
 import sys
 import threading
 import time
@@ -91,6 +92,8 @@ def symbol_matches(instrument: str, name: str, path: str = "") -> bool:
 
 
 def _load_mt5() -> Any:
+    if os.getenv("DISABLE_MT5", "").strip().lower() in {"1", "true", "yes", "on"}:  # crypto bot never touches MT5
+        return None
     if sys.platform != "win32":
         return None
     try:
