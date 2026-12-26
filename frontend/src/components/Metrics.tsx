@@ -20,7 +20,7 @@ export function CountUp({ value, format, className = "" }: { value: number; form
 }
 
 /** Self-drawing equity curve (SVG path animated with pathLength). */
-export function EquityCurve({ points, height = 90, color = "#22d3ee", markers }: {
+export function EquityCurve({ points, height = 90, color = "#facc15", markers }: {
   points: { time: number; equity: number }[]; height?: number; color?: string;
   markers?: { time: number; type: string; pnl?: number }[];
 }) {
@@ -56,7 +56,7 @@ export function EquityCurve({ points, height = 90, color = "#22d3ee", markers }:
         const near = points.reduce((a, p) => (Math.abs(p.time - m.time) < Math.abs(a.time - m.time) ? p : a), points[0]);
         return (
           <motion.circle key={`${m.time}-${i}`} cx={xs(m.time)} cy={ys(near.equity)} r={m.type === "entry" ? 3 : 3.5}
-            fill={m.type === "entry" ? "#22d3ee" : (m.pnl ?? 0) >= 0 ? "#10b981" : "#f43f5e"}
+            fill={m.type === "entry" ? "#facc15" : (m.pnl ?? 0) >= 0 ? "#10b981" : "#f43f5e"}
             initial={{ scale: 0, opacity: 0 }} animate={{ scale: 1, opacity: 1 }}
             transition={{ delay: 0.2 + (i / (markers.length || 1)) * 1.2, type: "spring", stiffness: 400, damping: 14 }} />
         );
@@ -97,7 +97,7 @@ export function DrawdownGauge({ value, limit }: { value: number; limit: number }
 export function ConfidenceRing({ score, size = 76 }: { score: number; size?: number }) {
   const r = size / 2 - 7;
   const c = 2 * Math.PI * r;
-  const color = score >= 8 ? "#10b981" : score >= 7 ? "#22d3ee" : score >= 5 ? "#f59e0b" : "#f43f5e";
+  const color = score >= 8 ? "#10b981" : score >= 7 ? "#facc15" : score >= 5 ? "#f59e0b" : "#f43f5e";
   return (
     <div className="relative flex-none" style={{ width: size, height: size }}>
       <svg width={size} height={size} className="-rotate-90">

@@ -5,8 +5,8 @@ export default {
     extend: {
       colors: {
         space: { 950: "#03040b", 900: "#05060f", 800: "#0a0c1c", 700: "#11142b" },
-        cyan: { neon: "#22d3ee" },
-        violet: { neon: "#8b5cf6" },
+        cyan: { neon: "#facc15" },
+        violet: { neon: "#d97706" },
         profit: "#10b981",
         loss: "#f43f5e",
         warn: "#f59e0b",
@@ -17,8 +17,8 @@ export default {
         mono: ['"JetBrains Mono"', "ui-monospace", "monospace"],
       },
       boxShadow: {
-        glow: "0 0 24px rgba(34,211,238,.35)",
-        violet: "0 0 24px rgba(139,92,246,.35)",
+        glow: "0 0 24px rgba(250,204,21,.35)",
+        violet: "0 0 24px rgba(217,119,6,.35)",
         profit: "0 0 24px rgba(16,185,129,.4)",
         loss: "0 0 24px rgba(244,63,94,.45)",
       },

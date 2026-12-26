@@ -11,6 +11,8 @@ from pathlib import Path
 
 from dotenv import load_dotenv
 
+from .core.indicators import METALS
+
 ROOT_DIR = Path(__file__).resolve().parent.parent
 load_dotenv(ROOT_DIR / ".env")
 
@@ -77,7 +79,7 @@ class Settings:
 
 settings = Settings()
 
-INSTRUMENTS: tuple[str, ...] = ("XAUUSD", "BTCUSD")
+INSTRUMENTS: tuple[str, ...] = (*METALS, "BTCUSD")
 # Largest coins by market cap (Dec 2026) without stablecoins, tokenised funds and exchange tokens that are not
 # traded widely. Monero is left out because Binance and Coinbase do not trade it; Chainlink takes its place.
 CRYPTO: tuple[str, ...] = ("BTCUSD", "ETHUSD", "BNBUSD", "XRPUSD", "SOLUSD", "TRXUSD", "HYPEUSD", "ZECUSD", "DOGEUSD", "LINKUSD")

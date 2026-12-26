@@ -95,8 +95,9 @@ function ModeSwitch() {
 function Mt5Config() {
   const t = useT();
   const { mt5, confirmPhrase, mt5ModeEnv } = useStore();
-  const [cands, setCands] = useState<Record<string, string[]>>({ XAUUSD: [], BTCUSD: [] });
-  const [map, setMap] = useState<Record<string, string>>(mt5?.symbol_map ?? { XAUUSD: "XAUUSD", BTCUSD: "BTCUSD" });
+  const SYMS = ["XAUUSD", "XAGUSD", "XPTUSD", "XPDUSD", "XCUUSD", "BTCUSD"] as const;
+  const [cands, setCands] = useState<Record<string, string[]>>({});
+  const [map, setMap] = useState<Record<string, string>>(mt5?.symbol_map ?? Object.fromEntries(SYMS.map((s) => [s, s])));
   const [phrase, setPhrase] = useState("");
   const [liveOn, setLiveOn] = useState(!!mt5?.live_unlocked);
   useEffect(() => {
@@ -107,7 +108,7 @@ function Mt5Config() {
   const saveMap = async () => {
     const r = await put<{ ok: boolean; message: string }>("/api/mt5/symbols", { mapping: map });
     if (!r.ok) return useStore.getState().pushToast({ level: "warning", title: t("Wrong symbol blocked"), message: r.message });
-    useStore.getState().pushToast({ level: "success", title: "Symbol mapping saved", message: `XAUUSD → ${map.XAUUSD}, BTCUSD → ${map.BTCUSD}` });
+    useStore.getState().pushToast({ level: "success", title: "Symbol mapping saved", message: SYMS.map((s) => `${s} → ${map[s] ?? s}`).join(", ") });
   };
   const live = async (enable: boolean) => {
     const r = await post<{ ok: boolean; live_unlocked: boolean; message: string }>("/api/mt5/live", { enable, phrase });
@@ -117,7 +118,7 @@ function Mt5Config() {
   return (
     <Glass className="p-4" title={t("MT5 symbols & live trading")}>
       <div className="mt-3 grid grid-cols-2 gap-3">
-        {(["XAUUSD", "BTCUSD"] as const).map((k) => (
+        {SYMS.map((k) => (
           <label key={k} className="text-xs text-slate-400">
             {k}{t(" broker symbol")}
             <div className="mt-1 flex gap-1.5">

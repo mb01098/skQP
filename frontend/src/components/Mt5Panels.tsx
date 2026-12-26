@@ -84,7 +84,7 @@ export function Mt5ExecutionLog() {
           <tbody>
             <AnimatePresence initial={false}>
               {log.map((r, i) => (
-                <motion.tr key={`${r.ts}-${i}`} initial={{ opacity: 0, backgroundColor: "rgba(34,211,238,.15)" }} animate={{ opacity: 1, backgroundColor: "rgba(0,0,0,0)" }}
+                <motion.tr key={`${r.ts}-${i}`} initial={{ opacity: 0, backgroundColor: "rgba(250,204,21,.15)" }} animate={{ opacity: 1, backgroundColor: "rgba(0,0,0,0)" }}
                   className="border-b border-white/[0.04] align-top">
                   <td className="num whitespace-nowrap py-1.5 pr-2 text-slate-500">{dateTime(r.ts)}</td>
                   <td className={`py-1.5 pr-2 font-semibold ${KIND_STYLE[r.kind] ?? "text-slate-300"}`}>{r.kind}</td>

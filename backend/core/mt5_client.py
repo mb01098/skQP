@@ -21,6 +21,7 @@ from typing import Any, Callable, Optional
 from zoneinfo import ZoneInfo
 
 from .db import Database
+from .indicators import METAL_NAMES, METALS
 from .risk import normalize_volume
 
 log = logging.getLogger("quantpilot.mt5")
@@ -87,6 +88,14 @@ def symbol_matches(instrument: str, name: str, path: str = "") -> bool:
         return ("XAU" in n and "USD" in n) or n.startswith("GOLD")
     if instrument == "BTCUSD":
         return "BTC" in n and "USD" in n
+    if instrument == "XAGUSD":
+        return ("XAG" in n and "USD" in n) or n.startswith("SILVER")
+    if instrument == "XPTUSD":
+        return ("XPT" in n and "USD" in n) or n.startswith("PLATINUM")
+    if instrument == "XPDUSD":
+        return ("XPD" in n and "USD" in n) or n.startswith("PALLADIUM")
+    if instrument == "XCUUSD":
+        return ("XCU" in n and "USD" in n) or n.startswith("COPPER") or n in {"HG", "HGC", "XCUUSD"}
     return False
 
 
@@ -104,7 +113,7 @@ def _load_mt5() -> Any:
 class MT5Bridge:
     """Connection, health, symbol mapping, order flow, position management and sync for MT5."""
 
-    DEFAULT_MAP = {"XAUUSD": "XAUUSD", "BTCUSD": "BTCUSD"}
+    DEFAULT_MAP = {i: i for i in (*METALS, "BTCUSD")}
 
     def __init__(self, db: Database, *, login: int, password: str, server: str, path: str, magic: int,
                  deviation: int = 20, mt5_module: Any = None, allow_live_env: bool = False,
@@ -257,7 +266,7 @@ class MT5Bridge:
         for i in out["issues"]:
             inst = i["code"].removeprefix("symbol_")
             if inst != i["code"] and self._not_offered(inst, (out.get("account") or {}).get("server", "")):
-                name = {"BTCUSD": "Bitcoin (BTCUSD)", "XAUUSD": "gold (XAUUSD)"}.get(inst, inst)
+                name = f"{METAL_NAMES[inst]} ({inst})" if inst in METAL_NAMES else {"BTCUSD": "Bitcoin (BTCUSD)"}.get(inst, inst)
                 i["message"] = f"This MT5 broker does not offer {name}."
                 i["fix"] = "Nothing is broken and other symbols still work." + (
                     " For Bitcoin, choose another account on the Broker page, or log in to an MT5 broker that lists it." if inst == "BTCUSD" else "")
@@ -282,13 +291,11 @@ class MT5Bridge:
     def detect_symbols(self) -> dict[str, list[str]]:
         """Candidate broker symbol names for each instrument (e.g. XAUUSD, XAUUSDm, GOLD)."""
         if not self.connected:
-            return {"XAUUSD": [], "BTCUSD": []}
+            return {i: [] for i in self.DEFAULT_MAP}
         with self._lock:
             symbols = [(s.name, getattr(s, "path", "") or "") for s in (self.mt5.symbols_get() or [])]
-        xau = [n for n, path in symbols if symbol_matches("XAUUSD", n, path)]
-        btc = [n for n, path in symbols if symbol_matches("BTCUSD", n, path)]
         key = lambda n: (len(n), n)  # noqa: E731 - shortest (canonical) names first
-        return {"XAUUSD": sorted(xau, key=key)[:12], "BTCUSD": sorted(btc, key=key)[:12]}
+        return {i: sorted((n for n, path in symbols if symbol_matches(i, n, path)), key=key)[:12] for i in self.DEFAULT_MAP}
 
     def set_symbol_map(self, mapping: dict[str, str]) -> None:
         self.symbol_map.update({k: v for k, v in mapping.items() if k in self.DEFAULT_MAP and v})

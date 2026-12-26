@@ -1,6 +1,6 @@
 # QUANT PILOT
 
-A seven-agent trading desk with a **daily trend** strategy for ten large coins and a 5-minute **Liquidity Sweep** strategy for **XAUUSD** and **BTCUSD**, with a 3D mission-control interface. It starts on the built-in paper account with real Binance prices. You need no broker and no API key. A synthetic market is still available under **Settings → Market data**.
+A seven-agent trading desk with a **daily trend** strategy for ten large coins and a 5-minute **Liquidity Sweep** strategy for **gold, silver, platinum, palladium, copper and BTCUSD**, with a 3D mission-control interface. It starts on the built-in paper account with real Binance prices. You need no broker and no API key. A synthetic market is still available under **Settings → Market data**.
 
 > **Educational use only. Not financial advice. Trading involves risk of loss.** Nothing here promises profits. Backtests on synthetic or historical data do not predict future results.
 

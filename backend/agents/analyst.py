@@ -13,7 +13,7 @@ from typing import Optional
 
 from pydantic import ValidationError
 
-from ..core.indicators import SPECS, fmt_price
+from ..core.indicators import METALS, SPECS, fmt_price
 from ..core.models import AgentResult, AgentStatus, AnalystDecision, Setup, SweepDetails, TradePlan
 from ..core.strategy import StrategyParams
 from ..core.trend import CONFIDENCE
@@ -59,7 +59,7 @@ def mock_decision(setup: Setup, params: Optional[StrategyParams] = None) -> Anal
         score += 1
     if setup.level.strength >= 2 or "+" in setup.level.name:
         score += 1
-    session_ok = setup.session in ("LONDON", "NEW_YORK") or setup.instrument != "XAUUSD"
+    session_ok = setup.session in ("LONDON", "NEW_YORK") or setup.instrument not in METALS
     if session_ok:
         score += 1
     p = params or StrategyParams()

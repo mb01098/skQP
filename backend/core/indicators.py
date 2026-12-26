@@ -23,9 +23,18 @@ class InstrumentSpec:
     sessions_matter: bool
 
 
+METALS: tuple[str, ...] = ("XAUUSD", "XAGUSD", "XPTUSD", "XPDUSD", "XCUUSD")
+METAL_NAMES: dict[str, str] = {"XAUUSD": "gold", "XAGUSD": "silver", "XPTUSD": "platinum", "XPDUSD": "palladium", "XCUUSD": "copper"}
+
+
 SPECS: dict[str, InstrumentSpec] = {
     # Gold: 1 pip = $0.10, 1 point = $0.01, 1 lot = 100 oz
     "XAUUSD": InstrumentSpec("XAUUSD", 0.10, 0.01, 100.0, 0.01, 0.01, 50.0, 2, True),
+    # Other metals (broker contract sizes differ; the broker's own tick value is used for sizing when connected)
+    "XAGUSD": InstrumentSpec("XAGUSD", 0.01, 0.001, 5000.0, 0.01, 0.01, 50.0, 3, True),  # silver: 1 lot = 5,000 oz
+    "XPTUSD": InstrumentSpec("XPTUSD", 0.10, 0.01, 100.0, 0.01, 0.01, 50.0, 2, True),  # platinum: 1 lot = 100 oz
+    "XPDUSD": InstrumentSpec("XPDUSD", 0.10, 0.01, 100.0, 0.01, 0.01, 50.0, 2, True),  # palladium: 1 lot = 100 oz
+    "XCUUSD": InstrumentSpec("XCUUSD", 0.001, 0.0001, 25000.0, 0.01, 0.01, 50.0, 4, True),  # copper: 1 lot = 25,000 lb
     # Bitcoin CFD: 1 lot = 1 BTC
     "BTCUSD": InstrumentSpec("BTCUSD", 1.0, 0.01, 1.0, 0.01, 0.01, 20.0, 2, False),
     # Other coins: 1 lot = 1 coin

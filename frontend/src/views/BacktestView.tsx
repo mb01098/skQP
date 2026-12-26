@@ -43,7 +43,7 @@ export function BacktestView() {
   const wanted = picked ?? live ?? "mt5"; // real prices by default whenever they are available
   const source = wanted === "mt5" && !mt5On ? "demo" : wanted;
   const exchange = exchanges.find((x) => x.id === source);
-  const instruments = exchange?.instruments ?? ["XAUUSD", "BTCUSD"];
+  const instruments = exchange?.instruments ?? ["XAUUSD", "XAGUSD", "XPTUSD", "XPDUSD", "XCUUSD", "BTCUSD"];
   useEffect(() => {
     if (!instruments.includes(instrument)) setInstrument(instruments[0]);
   }, [source, exchanges]);

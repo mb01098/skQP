@@ -205,8 +205,8 @@ export default function ConstellationScene() {
       <color attach="background" args={["#04050d"]} />
       <fog attach="fog" args={["#04050d", 14, 34]} />
       <ambientLight intensity={0.35} />
-      <pointLight position={[0, 6, 6]} intensity={40} color="#8b5cf6" />
-      <pointLight position={[-6, -3, 4]} intensity={25} color="#22d3ee" />
+      <pointLight position={[0, 6, 6]} intensity={40} color="#d97706" />
+      <pointLight position={[-6, -3, 4]} intensity={25} color="#facc15" />
       <Stars radius={60} depth={40} count={2500} factor={3} fade speed={0.6} />
       <Sparkles count={90} scale={[16, 6, 8]} size={2.2} speed={0.35} color="#67e8f9" opacity={0.5} />
       {AGENTS.slice(1).map((a, i) => (

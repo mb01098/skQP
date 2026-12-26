@@ -4,13 +4,13 @@ export function LogoMark({ size = 36, spin = true }: { size?: number; spin?: boo
     <svg width={size} height={size} viewBox="0 0 64 64" aria-hidden>
       <defs>
         <linearGradient id="qp-g" x1="0" x2="1" y1="0" y2="1">
-          <stop offset="0" stopColor="#22d3ee" />
-          <stop offset="1" stopColor="#8b5cf6" />
+          <stop offset="0" stopColor="#facc15" />
+          <stop offset="1" stopColor="#d97706" />
         </linearGradient>
         <radialGradient id="qp-core">
           <stop offset="0" stopColor="#ffffff" />
-          <stop offset="0.4" stopColor="#22d3ee" />
-          <stop offset="1" stopColor="#22d3ee" stopOpacity="0" />
+          <stop offset="0.4" stopColor="#facc15" />
+          <stop offset="1" stopColor="#facc15" stopOpacity="0" />
         </radialGradient>
       </defs>
       <circle cx="32" cy="32" r="13" fill="url(#qp-core)" opacity="0.9" />
@@ -24,7 +24,7 @@ export function LogoMark({ size = 36, spin = true }: { size?: number; spin?: boo
             }}
           >
             <ellipse cx="32" cy="32" rx="27" ry="10" fill="none" stroke="url(#qp-g)" strokeWidth="2.2" opacity={0.9 - i * 0.2} />
-            <circle cx="59" cy="32" r="2.6" fill={i === 1 ? "#10b981" : "#22d3ee"} />
+            <circle cx="59" cy="32" r="2.6" fill={i === 1 ? "#10b981" : "#facc15"} />
           </g>
         </g>
       ))}
@@ -37,7 +37,7 @@ export function Wordmark({ compact = false }: { compact?: boolean }) {
     <div className="flex items-center gap-2.5 select-none">
       <LogoMark size={compact ? 30 : 40} />
       <div className="leading-none">
-        <div className={`font-display font-bold tracking-[0.18em] grad-text ${compact ? "text-[15px]" : "text-xl"}`}>QUANT PILOT</div>
+        <div className={`font-display font-bold tracking-[0.18em] grad-text ${compact ? "text-[15px]" : "text-xl"}`}>QUANT PILOT <span className="text-[0.6em] tracking-[0.3em] text-yellow-200/80">METALS</span></div>
       </div>
     </div>
   );

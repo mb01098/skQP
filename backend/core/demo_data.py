@@ -1,4 +1,4 @@
-"""Synthetic XAUUSD / BTCUSD 5M market with session-aware volatility and planted liquidity sweeps.
+"""Synthetic metals (gold, silver, platinum, palladium, copper) and BTCUSD 5M market with session-aware volatility and planted liquidity sweeps.
 
 The generator is stateful: it pre-rolls history, then emits one new candle per
 orchestrator cycle. Each trading day it plans one stop-hunt against the Asian
@@ -19,6 +19,11 @@ log = logging.getLogger("quantpilot.demo")
 FIVE_MIN = 300
 BASE: dict[str, dict[str, float]] = {
     "XAUUSD": {"price": 2650.0, "vol": 0.55, "depth_lo": 12, "depth_hi": 22, "vol_base": 900},
+    # Other metals work in percent like BTC: vol is the share of price per 5M candle, depth the sweep size in % of the level
+    "XAGUSD": {"price": 31.0, "vol": 0.00045, "depth_lo": 0.10, "depth_hi": 0.22, "vol_base": 700},
+    "XPTUSD": {"price": 1000.0, "vol": 0.00035, "depth_lo": 0.09, "depth_hi": 0.20, "vol_base": 300},
+    "XPDUSD": {"price": 1050.0, "vol": 0.00050, "depth_lo": 0.11, "depth_hi": 0.25, "vol_base": 250},
+    "XCUUSD": {"price": 4.6, "vol": 0.00030, "depth_lo": 0.08, "depth_hi": 0.18, "vol_base": 500},
     "BTCUSD": {"price": 95000.0, "vol": 0.0011, "depth_lo": 0.18, "depth_hi": 0.34, "vol_base": 140},
 }
 SESSION_VOL = {"ASIAN": 0.6, "LONDON": 1.25, "NEW_YORK": 1.35, "OFF_HOURS": 0.5}
@@ -56,7 +61,7 @@ class DemoMarket:
 
     def __post_init__(self) -> None:
         self._asia: dict[int, tuple[float, float, int]] = {}
-        self.rng = random.Random(self.seed + (0 if self.instrument == "XAUUSD" else 1000))
+        self.rng = random.Random(self.seed + {"XAUUSD": 0, "BTCUSD": 1000}.get(self.instrument, 2000 + sum(map(ord, self.instrument))))
         self.cfg = BASE[self.instrument]
         self.spec = SPECS[self.instrument]
         now = (self.end_ts or int(time.time())) // FIVE_MIN * FIVE_MIN
@@ -147,6 +152,8 @@ class DemoMarket:
     def spread_points(self) -> float:
         if self.instrument == "XAUUSD":
             return float(self.rng.randint(16, 30))
+        if self.instrument != "BTCUSD":  # other metals: about 0.03-0.06% of the price
+            return float(round(self.cfg["price"] * self.rng.uniform(0.0003, 0.0006) / self.spec.point))
         return float(self.rng.randint(1200, 2400))
 
     # ------------------------------------------------------------ generation

@@ -157,6 +157,8 @@ def test_failed_buy_opens_nothing_and_is_tried_again(on_testnet):
 
 
 def test_account_needs_keys_before_it_can_be_chosen(tmp_path, monkeypatch, at):  # noqa: F811
+    for name in ("ALPACA_PAPER_KEY", "ALPACA_PAPER_SECRET"):  # a developer's own .env must not decide this test
+        monkeypatch.setenv(name, "")
     svc, _ = make_desk(tmp_path, breakout_feed(), monkeypatch)
     assert svc.use_account("alpaca") and svc.state.execution == "paper"
     rows = {a["id"]: a for a in svc.accounts()}

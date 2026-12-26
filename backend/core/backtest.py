@@ -80,7 +80,7 @@ def run_backtest(
     engine = PaperEngine(starting_balance)
     engine.equity_curve = []
     gs = GuardianState(day_start_equity=starting_balance)
-    typical_spread = 25.0 if instrument == "XAUUSD" else 1800.0
+    typical_spread = {"XAUUSD": 25.0, "BTCUSD": 1800.0}.get(instrument) or candles[-1]["close"] * 0.0004 / SPECS[instrument].point
     point = SPECS[instrument].point
     spreads = {int(c["time"]): c["spread"] for c in candles if "spread" in c}
     # MT5 stores each bar's lowest spread, so never assume better than the typical one

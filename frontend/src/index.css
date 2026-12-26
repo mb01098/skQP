@@ -4,8 +4,8 @@
 
 :root {
   --bg: #05060f;
-  --cyan: #22d3ee;
-  --violet: #8b5cf6;
+  --cyan: #facc15;
+  --violet: #d97706;
   --profit: #10b981;
   --loss: #f43f5e;
   --warn: #f59e0b;
@@ -15,8 +15,8 @@
 html, body, #root { height: 100%; }
 body {
   margin: 0;
-  background: radial-gradient(1200px 800px at 15% -10%, rgba(139, 92, 246, 0.12), transparent 60%),
-    radial-gradient(900px 700px at 110% 10%, rgba(34, 211, 238, 0.09), transparent 55%), var(--bg);
+  background: radial-gradient(1200px 800px at 15% -10%, rgba(217, 119, 6, 0.12), transparent 60%),
+    radial-gradient(900px 700px at 110% 10%, rgba(250, 204, 21, 0.09), transparent 55%), var(--bg);
   color: #e6e9f5;
   font-family: Inter, system-ui, sans-serif;
   -webkit-font-smoothing: antialiased;
@@ -31,7 +31,7 @@ body {
   body.qp-cursor, body.qp-cursor * { cursor: none !important; }
 }
 
-::selection { background: rgba(34, 211, 238, 0.35); }
+::selection { background: rgba(250, 204, 21, 0.35); }
 ::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.08); border-radius: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
@@ -45,7 +45,7 @@ body {
   .label { @apply text-[11px] uppercase tracking-[0.16em] text-slate-400 font-medium; }
   .num { @apply font-mono tabular-nums; }
   .grad-text {
-    background: linear-gradient(92deg, #22d3ee 0%, #8b5cf6 55%, #f472b6 100%);
+    background: linear-gradient(92deg, #facc15 0%, #d97706 55%, #f472b6 100%);
     -webkit-background-clip: text;
     background-clip: text;
     color: transparent;
@@ -70,7 +70,7 @@ body {
   inset: 0;
   border-radius: inherit;
   pointer-events: none;
-  background: radial-gradient(420px circle at var(--mx, -500px) var(--my, -500px), rgba(34, 211, 238, 0.09), transparent 45%);
+  background: radial-gradient(420px circle at var(--mx, -500px) var(--my, -500px), rgba(250, 204, 21, 0.09), transparent 45%);
   transition: opacity 0.3s;
 }
 

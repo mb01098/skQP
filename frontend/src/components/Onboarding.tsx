@@ -59,8 +59,8 @@ export function Onboarding() {
         </defs>
         <rect width="100%" height="100%" fill="rgba(2,3,10,.72)" mask="url(#qp-tour)" />
         <motion.rect initial={false} x={r.left - pad} y={r.top - pad} width={r.width + pad * 2} height={r.height + pad * 2} animate={{ x: r.left - pad, y: r.top - pad, width: r.width + pad * 2, height: r.height + pad * 2 }}
-          transition={{ type: "spring", stiffness: 200, damping: 26 }} rx="16" fill="none" stroke="#22d3ee" strokeWidth="1.5"
-          style={{ filter: "drop-shadow(0 0 10px #22d3ee)" }} />
+          transition={{ type: "spring", stiffness: 200, damping: 26 }} rx="16" fill="none" stroke="#facc15" strokeWidth="1.5"
+          style={{ filter: "drop-shadow(0 0 10px #facc15)" }} />
       </svg>
       <AnimatePresence mode="wait">
         <motion.div key={i} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }}
