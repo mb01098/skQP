@@ -40,7 +40,7 @@ class LiquidityLevel(BaseModel):
 class Setup(BaseModel):
     """A rule-based candidate produced by the Hunter (exact numbers). A trend trade has no targets: both are 0."""
 
-    strategy: Literal["sweep", "trend"] = "sweep"
+    strategy: str = "sweep"  # sweep, trend or a plug-in id
     signal_id: str = Field(default_factory=lambda: uuid.uuid4().hex[:12])
     instrument: str
     direction: Literal["LONG", "SHORT"]
@@ -116,7 +116,7 @@ class AnalystDecision(BaseModel):
 class Position(BaseModel):
     """A paper or MT5 position as shown in the UI."""
 
-    strategy: Literal["sweep", "trend"] = "sweep"
+    strategy: str = "sweep"  # sweep, trend or a plug-in id
     managed_day: int = 0  # trend only: last daily candle the stop was moved for
 
     id: str

@@ -1,0 +1,7 @@
+{
+  "note": "Coins the plug-in strategies may buy, and from when. This one list is today's largest coins (December 2026, without stablecoins), so past tests are biased towards coins that did well. For an unbiased test, add one dated snapshot per ranking change from a historical source and set point_in_time to true. Only coins the app knows (config.CRYPTO) can be used.",
+  "point_in_time": false,
+  "snapshots": [
+    {"from": "1970-01-01", "coins": ["BTCUSD", "ETHUSD", "BNBUSD", "XRPUSD", "SOLUSD", "TRXUSD", "HYPEUSD", "ZECUSD", "DOGEUSD", "LINKUSD"]}
+  ]
+}

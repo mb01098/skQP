@@ -3,6 +3,7 @@
 __pycache__/
 *.pyc
 backend/*.db
+backend/strategy_results/
 frontend/node_modules/
 frontend/dist/
 .pytest_cache/

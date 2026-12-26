@@ -3,7 +3,7 @@ export type AgentStatus = "ok" | "skip" | "veto" | "error";
 export type Instrument = string; // e.g. XAUUSD, BTCUSD; the backend lists what the current market data offers
 export interface Exchange { id: string; label: string; instruments: Instrument[]; fee_pct: number }
 export type ViewId = "constellation" | "chart" | "signals" | "backtest" | "journal" | "settings" | "strategy" | "broker";
-export type StrategyId = "trend" | "sweep";
+export type StrategyId = string; // "trend", "sweep" or a plug-in id
 
 /** An account the desk can trade on. */
 export interface Account {

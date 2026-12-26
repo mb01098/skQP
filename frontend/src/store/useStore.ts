@@ -53,6 +53,8 @@ interface State {
   symbols: Record<Instrument, SymbolSettings>;
   tests: Record<Instrument, SymbolTest>;
   strategies: Record<Instrument, StrategyId>;
+  strategyList: { id: StrategyId; label: string }[];
+  defaultStrategy: StrategyId;
   accounts: Account[];
   traderLog: TraderLogRow[];
   mt5: Mt5Health | null;
@@ -118,6 +120,8 @@ export const useStore = create<State>((set, get) => ({
   symbols: {},
   tests: {},
   strategies: {},
+  strategyList: [],
+  defaultStrategy: "trend",
   accounts: [],
   traderLog: [],
   mt5: null,

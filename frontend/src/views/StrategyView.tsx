@@ -70,8 +70,10 @@ function Editor({ instrument, onClose }: { instrument: Instrument; onClose: () =
   const [draft, setDraft] = useState<SymbolSettings>(own);
   const [errors, setErrors] = useState<string[]>([]);
   const usual = useStore((s) => s.exchanges.some((x) => x.id === s.dataSource)) ? "trend" : "sweep"; // coins can use either
-  const strategy = usual === "trend" ? draft.strategy ?? "trend" : "sweep";
-  const fields = strategy === "trend" ? TREND : [...COMMON, ...(instrument === "XAUUSD" ? GOLD : COIN)];
+  const { strategyList, defaultStrategy } = useStore();
+  const strategy = usual === "trend" ? draft.strategy ?? defaultStrategy : "sweep";
+  const plugin = strategy !== "trend" && strategy !== "sweep";
+  const fields = plugin ? [] : strategy === "trend" ? TREND : [...COMMON, ...(instrument === "XAUUSD" ? GOLD : COIN)];
   const value = (f: Field) => (f.kind === "rules" ? draft.rules[f.k] ?? shared.rules[f.k] : draft.params[f.k] ?? shared.params[f.k]) as number;
   const change = (f: Field, v: number) => {
     const group: Record<string, number> = { ...draft[f.kind] };
@@ -88,12 +90,14 @@ function Editor({ instrument, onClose }: { instrument: Instrument; onClose: () =
     <div className="mt-2 rounded-xl border border-violet-neon/25 bg-black/30 p-3" data-testid={`editor-${instrument}`}>
       {usual === "trend" && (
         <label className="mb-3 block text-[11.5px] text-slate-400">{t("Strategy")}
-          <select className="input mt-1 py-1.5" value={strategy} onChange={(e) => setDraft({ ...draft, strategy: e.target.value === "sweep" ? "sweep" : undefined })}>
+          <select className="input mt-1 py-1.5" value={strategy} onChange={(e) => setDraft({ ...draft, strategy: e.target.value === defaultStrategy ? undefined : e.target.value })}>
             <option value="trend">{t("Daily trend (buy only)")}</option>
             <option value="sweep">{t("5-minute sweep (lost money in tests)")}</option>
+            {strategyList.filter((x) => x.id !== "trend" && x.id !== "sweep").map((x) => <option key={x.id} value={x.id}>{t(x.label)}</option>)}
           </select>
         </label>
       )}
+      {plugin && <p className="text-[11.5px] text-slate-400">{t("Trades its own simulated account with its own risk limits, never a broker. The daily trend does not trade this coin meanwhile.")}</p>}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         {fields.map((f) => {
           const isOwn = f.k in draft[f.kind];
@@ -122,9 +126,12 @@ function Row({ instrument, testing, busy, onTest }: { instrument: Instrument; te
   const [open, setOpen] = useState(false);
   const custom = Object.keys(own.rules).length + Object.keys(own.params).length;
   const gold = instrument === "XAUUSD";
-  const trend = useStore((s) => s.strategies[instrument] === "trend");
+  const strategy = useStore((s) => s.strategies[instrument] ?? "sweep");
+  const label = useStore((s) => s.strategyList.find((x) => x.id === strategy)?.label ?? strategy);
+  const trend = strategy === "trend";
+  const plugin = !trend && strategy !== "sweep";
   const holding = useStore((s) => s.positions.some((p) => "entry_price" in p && p.instrument === instrument));
-  const current = !!test && (test.strategy ?? "sweep") === (trend ? "trend" : "sweep") && same(test.rules, rules) && same(test.params, params);
+  const current = !!test && (test.strategy ?? "sweep") === strategy && same(test.rules, rules) && same(test.params, params);
   return (
     <div className="border-t border-white/[0.06] py-2.5" data-testid={`row-${instrument}`}>
       <div className="grid grid-cols-[96px_minmax(0,1.5fr)_minmax(0,1fr)_auto] items-center gap-3 text-xs">
@@ -133,9 +140,9 @@ function Row({ instrument, testing, busy, onTest }: { instrument: Instrument; te
           <div className={own.enabled ? "text-profit" : "text-slate-500"}>● {t(own.enabled ? "Trading on" : "Trading off")}{holding ? ` · ${t("holding")}` : ""}</div>
         </button>
         <div className="text-slate-300">
-          <div>{t(trend ? "Daily trend · buy only" : "Liquidity sweep · 5M")} <span className={custom ? "text-violet-200" : "text-slate-500"}>· {custom ? `${custom} ${t("own settings")}` : t("shared settings")}</span></div>
+          <div>{t(plugin ? label : trend ? "Daily trend · buy only" : "Liquidity sweep · 5M")} <span className={custom ? "text-violet-200" : "text-slate-500"}>· {custom ? `${custom} ${t("own settings")}` : t("shared settings")}</span></div>
           <div className="num mt-0.5 text-[11px] text-slate-400">
-            {trend ? <>{t("close above the")} {params.trend_days}{t("-day high")} · {t("stop")} {params.trend_atr_mult}× {t("daily range")} · {t("risk")} {rules.risk_per_trade_pct}%</> : <>{t("sweep")} {gold ? `${params.xau_min_depth_pips}–${params.xau_max_depth_pips} pips` : `${params.btc_min_depth_pct}–${params.btc_max_depth_pct}%`} · TP1 1:{params.tp1_rr} · {t("confidence")} ≥ {rules.min_confidence} · {t("risk")} {rules.risk_per_trade_pct}%</>}
+            {plugin ? t("own simulated account and limits") : trend ? <>{t("close above the")} {params.trend_days}{t("-day high")} · {t("stop")} {params.trend_atr_mult}× {t("daily range")} · {t("risk")} {rules.risk_per_trade_pct}%</> : <>{t("sweep")} {gold ? `${params.xau_min_depth_pips}–${params.xau_max_depth_pips} pips` : `${params.btc_min_depth_pct}–${params.btc_max_depth_pct}%`} · TP1 1:{params.tp1_rr} · {t("confidence")} ≥ {rules.min_confidence} · {t("risk")} {rules.risk_per_trade_pct}%</>}
           </div>
         </div>
         <div>

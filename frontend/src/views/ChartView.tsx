@@ -94,7 +94,7 @@ function LiveChart() {
     const st = cycle.setup;
     const markers: SeriesMarker<Time>[] = [];
     if (st && candles?.some((c) => c.time === st.confirm_time)) {
-      if (st.strategy !== "trend") markers.push({ time: st.sweep_time as UTCTimestamp, position: st.direction === "SHORT" ? "aboveBar" : "belowBar", color: "#f472b6", shape: "circle", text: "SWEEP" });
+      if (st.strategy === "sweep") markers.push({ time: st.sweep_time as UTCTimestamp, position: st.direction === "SHORT" ? "aboveBar" : "belowBar", color: "#f472b6", shape: "circle", text: "SWEEP" });
       markers.push({ time: st.confirm_time as UTCTimestamp, position: st.direction === "SHORT" ? "aboveBar" : "belowBar", color: "#fbbf24",
         shape: st.direction === "SHORT" ? "arrowDown" : "arrowUp", text: `${st.direction} ${cycle.outcome === "taken" ? "✓" : cycle.outcome}` });
       const ladder = [
@@ -121,18 +121,19 @@ export function ChartView() {
   const cycle = useStore((s) => s.lastCycle[s.instrument]);
   const candles = useStore((s) => s.candles[s.instrument]);
   const dataSource = useStore((s) => s.dataSource);
-  const trend = useStore((s) => s.strategies[s.instrument] === "trend");
+  const strategy = useStore((s) => s.strategies[s.instrument] ?? "sweep");
+  const trend = strategy === "trend";
   const exchange = useStore((s) => s.exchanges.find((x) => x.id === s.dataSource));
   return (
     <div className="flex h-full flex-col gap-3">
       <Glass className="flex min-h-[360px] flex-[1.15] flex-col p-3" glow="none">
         <div className="mb-2 flex items-center gap-3">
           <InstrumentTabs />
-          <div className="text-xs text-slate-400">5M · {exchange ? `${exchange.label} · ${t("live prices")}` : t(dataSource === "mt5" ? "MT5 live data" : "synthetic replay with planted sweeps")} · {t(trend ? "dotted lines are the 20-day high and low" : "dotted lines are mapped liquidity pools")}</div>
+          <div className="text-xs text-slate-400">5M · {exchange ? `${exchange.label} · ${t("live prices")}` : t(dataSource === "mt5" ? "MT5 live data" : "synthetic replay with planted sweeps")} · {t(trend ? "dotted lines are the 20-day high and low" : strategy === "sweep" ? "dotted lines are mapped liquidity pools" : "the dotted line is the support of the last signal")}</div>
         </div>
         <div className="min-h-0 flex-1"><LiveChart /></div>
       </Glass>
-      {!trend && <SweepVisualizer setup={cycle?.setup} candles={candles} height={270} />}
+      {strategy === "sweep" && <SweepVisualizer setup={cycle?.setup} candles={candles} height={270} />}
     </div>
   );
 }

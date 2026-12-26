@@ -28,6 +28,8 @@ from .core.orchestrator import Orchestrator, Services
 from .core.risk import RiskRules
 from .core.strategy import StrategyParams
 from .core.trend import run_trend_backtest
+from .strategies import BUILTIN, STRATEGIES, known
+from .strategies.backtest import run as run_plugin
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
 log = logging.getLogger("quantpilot.api")
@@ -94,6 +96,8 @@ async def state() -> dict:
         "session": session_info(datetime.fromtimestamp(s.clock(), tz=timezone.utc)),
         "rules": s.rules.to_dict(), "params": s.params.to_dict(), "symbols": s.symbols, "tests": s.db.kv_get("tests", {}),
         "accounts": s.accounts(), "strategies": {i: s.strategy_for(i) for i in s.instruments()},
+        "strategy_list": [{"id": k, "label": v} for k, v in BUILTIN.items()] + [{"id": k, "label": v.label} for k, v in STRATEGIES.items()],
+        "default_strategy": s.default_strategy,
         "mt5": s.mt5.last_health, "mt5_sync": s.state.mt5_sync, "confirm_phrase": CONFIRM_PHRASE,
         "kill_switch": s.guardian_state.kill_switch, "mt5_mode_env": settings.mt5_mode,
         "exchanges": [{"id": k, "label": LABELS[k], "instruments": list(f.instruments), "fee_pct": EXCHANGE_FEE_PCT[k]} for k, f in s.exchanges.items()],
@@ -237,7 +241,7 @@ SYMBOL_RULES = {"risk_per_trade_pct", "min_rr", "min_confidence", "cooldown_minu
 
 class SymbolBody(BaseModel):
     enabled: bool = True
-    strategy: Optional[Literal["trend", "sweep"]] = None  # None: the usual one for this market
+    strategy: Optional[str] = None  # None: the default strategy
     rules: dict[str, float] = {}
     params: dict[str, float] = {}
 
@@ -248,6 +252,8 @@ async def update_symbol(instrument: str, body: SymbolBody) -> dict:
     s = svc()
     if instrument not in SPECS:
         return {"ok": False, "errors": [f"Unknown instrument {instrument}"]}
+    if body.strategy and not known(body.strategy):
+        return {"ok": False, "errors": [f"Unknown strategy {body.strategy}."]}
     unknown = (set(body.rules) - SYMBOL_RULES) | (set(body.params) - set(s.params.to_dict()))
     errors = [f"{k} cannot be set per symbol." for k in sorted(unknown)] or _setting_errors(s.rules, s.params, body.rules, body.params)
     if errors:
@@ -256,17 +262,64 @@ async def update_symbol(instrument: str, body: SymbolBody) -> dict:
     def typed(shared: Any, values: dict) -> dict:
         return {k: type(getattr(shared, k))(v) for k, v in values.items()}
 
+    before = {i: s.strategy_for(i) for i in s.instruments()}
     own = {"enabled": body.enabled, "rules": typed(s.rules, body.rules), "params": typed(s.params, body.params)}
-    if body.strategy == "sweep":  # the daily trend is the usual strategy for coins
-        own["strategy"] = "sweep"
+    if body.strategy and body.strategy != s.default_strategy:
+        own["strategy"] = body.strategy
     if own == {"enabled": True, "rules": {}, "params": {}}:
         s.symbols.pop(instrument, None)
     else:
         s.symbols[instrument] = own
     s.db.kv_set("symbols", s.symbols)
-    strategies = {i: s.strategy_for(i) for i in s.instruments()}
-    hub.emit("symbols", {"symbols": s.symbols, "strategies": strategies})
-    return {"ok": True, "errors": [], "symbols": s.symbols, "strategies": strategies}
+    return {"ok": True, "errors": [], "symbols": s.symbols, "strategies": _strategies_changed(s, before)}
+
+
+def _strategies_changed(s: Services, before: dict[str, str]) -> dict[str, str]:
+    """Tell the UI which strategy each coin trades now. A coin that changed drops the old strategy's setup."""
+    now = {i: s.strategy_for(i) for i in s.instruments()}
+    for i, strategy in now.items():
+        if before.get(i) != strategy:
+            s.state.last_cycle.pop(i, None)
+    hub.emit("symbols", {"symbols": s.symbols, "strategies": now})
+    return now
+
+
+@app.get("/api/strategies")
+async def list_strategies() -> dict:
+    """Every strategy that can be selected; plug-ins with their settings and simulated account."""
+    s = svc()
+    return {"default": s.default_strategy, "selected": {i: s.strategy_for(i) for i in s.instruments()},
+            "strategies": [{"id": k, "label": v, "builtin": True} for k, v in BUILTIN.items()] + [d.info() for d in s.desks.values()]}
+
+
+class StrategyChoice(BaseModel, extra="forbid"):
+    strategy: str
+
+
+@app.put("/api/strategies/default")
+async def choose_strategy(body: StrategyChoice) -> dict:
+    """Strategy for every coin without its own choice. Applies from the next candle; open trades keep their own exits."""
+    s = svc()
+    if not known(body.strategy):
+        return {"ok": False, "errors": [f"Unknown strategy {body.strategy}."]}
+    before = {i: s.strategy_for(i) for i in s.instruments()}
+    s.default_strategy = body.strategy
+    s.db.kv_set("default_strategy", body.strategy)
+    return {"ok": True, "errors": [], "default": body.strategy, "strategies": _strategies_changed(s, before)}
+
+
+class StrategyOptions(BaseModel, extra="forbid"):
+    options: dict[str, Any]
+
+
+@app.put("/api/strategies/{strategy}/options")
+async def set_strategy_options(strategy: str, body: StrategyOptions) -> dict:
+    """Replace a plug-in's settings. Anything left out goes back to its default."""
+    desk = svc().desks.get(strategy)
+    if desk is None:
+        return {"ok": False, "errors": ["Only plug-in strategies have their own settings here."]}
+    errors = desk.set_options(body.options)
+    return {"ok": not errors, "errors": errors, "options": desk.options.to_dict()}
 
 
 class KillBody(BaseModel):
@@ -283,6 +336,9 @@ async def kill(body: KillBody) -> dict:
 async def paper_close(pos_id: str) -> dict:
     s = svc()
     pos = s.paper.positions.get(pos_id)
+    for desk in s.desks.values():
+        if pos is None and (sold := await asyncio.to_thread(desk.close, pos_id, "Manual close")):
+            return {"ok": True, "position": sold.model_dump()}
     if not pos:
         return {"ok": False, "message": "Position not found (it may have just closed)."}
     try:
@@ -319,12 +375,27 @@ async def _trend_backtest(s: Services, body: "BacktestBody") -> dict:
     return {"ok": True, "source": body.source, **res}
 
 
+async def _plugin_backtest(s: Services, body: "BacktestBody", strategy: str) -> dict:
+    desk, days = s.desks[strategy], max(10, min(body.days, 180))
+    try:
+        history = await asyncio.to_thread(s.exchanges[body.source].history, body.instrument, days + desk.strategy.warmup_days,
+                                          lambda x: hub.emit("backtest_progress", {"progress": round(x * 0.7, 3)}))
+    except ExchangeError as exc:
+        return {"ok": False, "message": str(exc)}
+    if len(history) < 1000:
+        return {"ok": False, "message": f"Only {len(history)} candles of {body.instrument} history are available."}
+    res = await asyncio.to_thread(run_plugin, desk.strategy, {body.instrument: history}, desk.options, settings.starting_balance, EXCHANGE_FEE_PCT[body.source],
+                                  history[-1]["time"] - days * 86400, desk.universe, lambda x: hub.emit("backtest_progress", {"progress": round(0.7 + x * 0.3, 3)}))
+    _save_test(s, body, strategy, days, res)
+    return {"ok": True, "source": body.source, **res}
+
+
 class BacktestBody(BaseModel):
     instrument: str = "XAUUSD"
     days: int = 45
     seed: int = 42
     source: Literal["demo", "mt5", "binance", "coinbase", "kraken"] = "demo"
-    strategy: Optional[Literal["trend", "sweep"]] = None  # None: what the symbol trades with this price source
+    strategy: Optional[str] = None  # None: what the symbol trades with this price source
 
 
 @app.post("/api/backtest")
@@ -333,8 +404,12 @@ async def backtest(body: BacktestBody) -> dict:
     if body.instrument not in (s.exchanges[body.source].instruments if body.source in EXCHANGES else INSTRUMENTS):
         return {"ok": False, "message": f"{LABELS.get(body.source, 'This price source')} does not offer {body.instrument}."}
     strategy = (body.strategy or s.strategy_for(body.instrument, body.source)) if body.source in EXCHANGES else "sweep"
+    if not known(strategy):
+        return {"ok": False, "message": f"Unknown strategy {strategy}."}
     if strategy == "trend":
         return await _trend_backtest(s, body)
+    if strategy in s.desks:
+        return await _plugin_backtest(s, body, strategy)
     days = max(10, min(body.days, 180))
 
     def prog(x: float) -> None:

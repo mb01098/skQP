@@ -26,6 +26,8 @@ from .mt5_client import MT5Bridge
 from .paper_engine import PaperEngine
 from .risk import GuardianState, RiskRules
 from .strategy import StrategyParams
+from ..strategies import STRATEGIES, known
+from ..strategies.desk import StrategyDesk
 from .trend import DAY, atr_series, next_stop
 
 log = logging.getLogger("quantpilot.orchestrator")
@@ -68,6 +70,11 @@ class Services:
                              server_tz=settings.mt5_server_tz,
                              on_event=lambda kind, payload: self.hub.emit(kind, payload))
         self.analyst = AnalystAgent(settings.anthropic_api_key, settings.anthropic_model, settings.analyst_timeout_s)
+        chosen = self.db.kv_get("default_strategy") or settings.crypto_strategy  # a choice made in the app wins over .env
+        if not known(chosen):
+            log.warning("Unknown strategy %r: using the daily trend.", chosen)
+        self.default_strategy: str = chosen if known(chosen) else "trend"
+        self.desks = {id_: StrategyDesk(self, s) for id_, s in STRATEGIES.items()}  # plug-ins, each with its own simulated account
         self.agents = [ScoutAgent(), CartographerAgent(), HunterAgent(), self.analyst, GuardianAgent(),
                        ExecutionerAgent(), ChroniclerAgent()]
         self.trades_taken = 0
@@ -98,7 +105,8 @@ class Services:
         """Coins on real exchange prices trade the daily trend unless Strategy says otherwise; gold, MT5 and Demo trade sweeps."""
         if (source or self.state.data_source) not in EXCHANGES:
             return "sweep"
-        return self.symbols.get(instrument, {}).get("strategy", "trend")
+        own = self.symbols.get(instrument, {}).get("strategy", self.default_strategy)
+        return own if known(own) else "trend"
 
     def broker(self) -> Optional[Broker]:
         """The outside broker whose paper account is selected, if any."""
@@ -227,6 +235,8 @@ class Services:
         if source == self.state.data_source:
             return
         closed = self.close_paper("Market data changed")
+        for desk in self.desks.values():
+            closed += desk.close_all("Market data changed")
         from_real, self.state.data_source = self.state.data_source in EXCHANGES, source
         if source in EXCHANGES and not from_real:
             self.load_paper()  # Demo and MT5 results do not count in the real-price account
@@ -315,7 +325,7 @@ class Services:
     def positions(self) -> list[dict]:
         if self.state.execution == "mt5":
             return self.state.mt5_sync.get("positions", [])
-        return [p.model_dump() for p in self.paper.open_positions()]
+        return [p.model_dump() for p in self.paper.open_positions()] + [p.model_dump() for d in self.desks.values() for p in d.positions()]
 
 
 class Orchestrator:
@@ -580,7 +590,15 @@ class Orchestrator:
                     await asyncio.to_thread(self._exit, pos, fresh[-1])
             self.broadcast_market({inst: fresh[-1]})
             stale = time.time() - (fresh[-1]["time"] + BAR) > 60
-            await asyncio.to_thread(self.run_pipeline, inst, 0.0, stale)
+            for desk in [d for d in svc.desks.values() if d.wants(inst)]:
+                try:
+                    await asyncio.to_thread(desk.step, inst, feed)
+                except ExchangeError as exc:
+                    errors.append(str(exc))
+                except Exception:  # noqa: BLE001 - a plug-in must not stop the other strategies
+                    log.exception("[%s] failed on %s", desk.id, inst)
+            if svc.strategy_for(inst) not in svc.desks:
+                await asyncio.to_thread(self.run_pipeline, inst, 0.0, stale)
             svc.save_paper()
             svc.state.cycles += 1
         if svc.state.data_source != source:
@@ -662,6 +680,8 @@ class Orchestrator:
         closed: list[Any] = []
         if engaged and close_all:
             closed += svc.close_paper("Kill switch")
+            for desk in svc.desks.values():
+                closed += desk.close_all("Kill switch")
             if svc.mt5.connected:
                 closed += [r.ticket for r in svc.mt5.close_all_magic()]
         svc.hub.emit("kill_switch", {"engaged": engaged, "closed": closed})

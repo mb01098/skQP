@@ -19,6 +19,13 @@ function items(c: CycleSummary, mult: number) {
       risk,
     ];
   }
+  if (s.strategy !== "sweep") { // plug-in: its own desk decided, not AEGIS
+    return [
+      { label: "Support held", ok: true, detail: `${s.level.name} @ ${px(s.level.price, s.instrument)}` },
+      { label: "Stop and target", ok: true, detail: `SL ${px(s.stop_loss, s.instrument)} · TP ${px(s.take_profit_1, s.instrument)} · 1:${s.risk_reward_ratio}` },
+      { label: "Strategy's own limits", ok: c.outcome === "taken", detail: c.trace[c.trace.length - 1]?.summary ?? "" },
+    ];
+  }
   const unit = s.extension_unit === "pips" ? " pips" : "%";
   const approved = c.outcome === "taken" || (c.checks.length > 0 && c.checks.every((x) => x.passed));
   return [
@@ -38,7 +45,8 @@ export function WhyThisTrade({ compact = false }: { compact?: boolean }) {
   const instrument = useStore((s) => s.instrument);
   const cycle = useStore((s) => s.lastCycle[s.instrument]);
   const params = useStore((s) => s.params);
-  const trend = useStore((s) => s.strategies[s.instrument] === "trend");
+  const strategy = useStore((s) => s.strategies[s.instrument] ?? "sweep");
+  const waiting = useStore((s) => s.strategyList.find((x) => x.id === strategy)?.label ?? strategy);
   const analystMode = useStore((s) => s.analystMode);
   const beginner = useStore((s) => s.beginner);
 
@@ -47,7 +55,7 @@ export function WhyThisTrade({ compact = false }: { compact?: boolean }) {
       <Glass className="p-4" title={`${t("Why this trade?")} · ${instrument}`}>
         <div className="mt-3 flex items-center gap-3 text-sm text-slate-400">
           <span className="relative flex h-3 w-3"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cyan-400 opacity-60" /><span className="relative inline-flex h-3 w-3 rounded-full bg-cyan-500" /></span>
-          {t(trend ? "Waiting for a daily close above the 20-day high. Most days have none." : "The Hunter is scanning for a liquidity sweep.")}
+          {strategy === "trend" ? t("Waiting for a daily close above the 20-day high. Most days have none.") : strategy === "sweep" ? t("The Hunter is scanning for a liquidity sweep.") : `${t(waiting)}: ${t("waiting for a signal.")}`}
         </div>
         <div className="mt-3 space-y-2">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-4 rounded" />)}</div>
       </Glass>

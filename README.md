@@ -49,6 +49,38 @@ In **Settings → Mode → Market data**, choose an exchange. The desk then runs
 - **Tests** (Binance prices, 0.1% fee, one $10,000 account, 6 coins at most): 2018-2026 made money overall, mostly in 2020-2021. It lost about 10% in 2022, and January 2025 to March 2026 was nearly flat (+2%). The worst drop was about 18%. The coins tested are today's largest, which flatters the past.
 - Open trades and the balance are saved. After a restart, every 5M candle since then (up to 60 days) is applied, so missed stops are still handled. **While the app is closed, nothing is sold.**
 
+### Choosing a strategy
+| Id | What it does | Trades on |
+|---|---|---|
+| `trend` (default) | daily close above the 20-day high | built-in paper, broker paper accounts |
+| `sweep` | 5-minute liquidity sweep | built-in paper, MT5 |
+| `intraday_pullback` | 15-minute pullback in a 1-hour uptrend | its own simulated account only |
+
+A coin trades exactly one strategy at a time, and signals are never combined. Changes apply from the next candle, without a restart; a trade that is already open keeps its own exits.
+- **Per coin:** Strategy → Edit, or `PUT /api/symbols/BTCUSD` with `{"strategy": "intraday_pullback"}`.
+- **All coins without their own choice:** `CRYPTO_STRATEGY` in `.env`, or `PUT /api/strategies/default` with `{"strategy": "..."}` while running (this wins over `.env`).
+- `GET /api/strategies` lists all strategies, their settings and each plug-in's account.
+
+### Intraday pullback (plug-in, simulated money only)
+Buys only, with no borrowed money and never adding to a trade. It has no broker code and opens nothing while a broker account is selected.
+1. **Trend (closed 1H candles):** EMA20 above EMA50, close above EMA50, EMA50 higher than 5 hours ago. Skipped as choppy when the averages are closer than 0.5 ATR or 24-hour efficiency (net move / total move) is below 0.25.
+2. **Support:** the latest 1H swing high (highest of 3 candles on each side, up to 72 hours old) that a 1H candle has since closed above.
+3. **Entry:** within 8 candles the price touched support (0.25 ATR), no 15M candle closed 0.5 ATR below it, and a rising 15M candle closes 0.1 ATR above it.
+4. **Exit:** stop 0.25 ATR under the pullback low, target at the high since the breakout, or after 24 hours. If one 5M candle holds both stop and target, the stop counts. Gaps fill at the open.
+5. **Limits:** 0.5% of the account at risk including costs, reward:risk of 1.5 after costs, 5 trades and a 2% loss per UTC day, 3 open trades. Costs: exchange fee, today's spread (at least 0.02%) and 0.05% slippage per order.
+
+All of these are settings: `python -m backend.strategies list` explains them; change them with `PUT /api/strategies/intraday_pullback/options` and `{"options": {"min_rr": 2}}` (settings left out go back to their defaults). Trades, trader log and server log carry the id `intraday_pullback`.
+
+```bash
+.venv\Scripts\python -m backend.strategies backtest intraday_pullback --days 90                        # all coins, one shared account
+.venv\Scripts\python -m backend.strategies backtest intraday_pullback --coins BTCUSD --set min_rr=2
+```
+Reports go to `backend/strategy_results/`. The Backtest Lab tests one coin. Results are hypothetical and not evidence of future profit.
+
+**Coins:** `backend/strategies/universe.json` holds dated coin lists (or point `STRATEGY_UNIVERSE_FILE` at your own). A test uses the list that was valid at each moment. The supplied list is only today's ten, so reports warn about survivorship bias until you add historical lists and set `point_in_time` to true.
+
+**Adding a strategy:** subclass `Strategy` in `backend/strategies/` (`prepare` and `signal`), then add it to `STRATEGIES` in `backend/strategies/__init__.py`. Selection, account, limits, logs and backtest come with it.
+
 ## Trading accounts and brokers
 
 The account button at the top and the **Broker** page show every account, whether it is connected, and which one is in use. The **trader log** lists each connection, order and close.

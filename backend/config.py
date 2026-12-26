@@ -62,6 +62,9 @@ class Settings:
     alpaca_paper_key: str = field(default_factory=lambda: os.getenv("ALPACA_PAPER_KEY", ""), repr=False)
     alpaca_paper_secret: str = field(default_factory=lambda: os.getenv("ALPACA_PAPER_SECRET", ""), repr=False)
 
+    # Strategy for coins without their own choice: trend (daily, default), sweep, or a plug-in from backend/strategies
+    crypto_strategy: str = field(default_factory=lambda: os.getenv("CRYPTO_STRATEGY", "trend").strip().lower() or "trend")
+
     demo_cycle_seconds: float = field(default_factory=lambda: _float("DEMO_CYCLE_SECONDS", 3.0))
     starting_balance: float = field(default_factory=lambda: _float("PAPER_STARTING_BALANCE", 10000.0))
     db_path: str = field(default_factory=lambda: os.getenv("DB_PATH", str(ROOT_DIR / "backend" / "quantpilot.db")))

@@ -16,7 +16,7 @@ export async function loadState(): Promise<void> {
     session: d.session as SessionInfo, rules: d.rules as never, params: d.params as never,
     mt5: d.mt5 as Mt5Health, confirmPhrase: d.confirm_phrase as string, mt5ModeEnv: d.mt5_mode_env as string,
     lastCycle: d.last_cycle as never, instruments, exchanges: d.exchanges as never, prices: d.prices as never, symbols: d.symbols as never, tests: d.tests as never,
-    accounts: d.accounts as Account[], strategies: d.strategies as never,
+    accounts: d.accounts as Account[], strategies: d.strategies as never, strategyList: (d.strategy_list ?? []) as never, defaultStrategy: (d.default_strategy ?? "trend") as string,
     instrument: instruments.includes(S().instrument) ? S().instrument : instruments[0],
     mt5Positions: ((d.mt5_sync as { positions: Mt5Position[] })?.positions ?? []),
     mt5Deals: ((d.mt5_sync as { deals: Mt5Deal[] })?.deals ?? []),
