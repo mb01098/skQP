@@ -83,3 +83,17 @@ def test_starts_on_real_prices_unless_synthetic_was_chosen(api, saved, expected)
 
     asyncio.run(go())
     assert svc.state.data_source == expected
+
+
+def test_closed_mt5_trades_are_saved_once(api):
+    from backend.core.orchestrator import Orchestrator
+    c, svc = api
+    orch = Orchestrator(svc)
+    snap = {"deals": [
+        {"ticket": 2, "position_id": 9, "symbol": "XAUUSD", "type": "BUY", "entry": "OUT", "volume": 0.1, "price": 2640.0, "profit": 12.5, "time": 200.0, "comment": "tp", "quantpilot": True},
+        {"ticket": 1, "position_id": 9, "symbol": "XAUUSD", "type": "SELL", "entry": "IN", "volume": 0.1, "price": 2650.0, "profit": 0.0, "time": 100.0, "comment": "", "quantpilot": True},
+        {"ticket": 3, "position_id": 8, "symbol": "XAGUSD", "type": "BUY", "entry": "OUT", "volume": 1, "price": 30.0, "profit": 5.0, "time": 150.0, "comment": "", "quantpilot": False}]}
+    orch._save_mt5_trades(snap)
+    orch._save_mt5_trades(snap)
+    rows = svc.db.account_trades("mt5", 0)
+    assert len(rows) == 1 and rows[0]["direction"] == "SHORT" and rows[0]["entry"] == 2650.0 and rows[0]["pnl"] == 12.5

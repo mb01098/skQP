@@ -637,6 +637,21 @@ class Orchestrator:
                 log.exception("mt5 health loop error")
             await asyncio.sleep(10)
 
+    def _save_mt5_trades(self, snap: dict) -> None:
+        """Keep this bot's closed MT5 trades in the journal (same id each time, so repeats change nothing)."""
+        deals = snap.get("deals", [])
+        opened = {d["position_id"]: d for d in deals if d["entry"] == "IN"}
+        for d in deals:
+            if d["entry"] not in ("OUT", "OUT_BY", "INOUT") or not d.get("quantpilot"):
+                continue
+            first = opened.get(d["position_id"])
+            self.svc.db.record_trade({
+                "id": f"mt5-{d['ticket']}", "signal_id": str(d["position_id"]), "instrument": d["symbol"],
+                "direction": "SHORT" if d["type"] == "BUY" else "LONG", "venue": "mt5", "ticket": d["position_id"],
+                "initial_volume": d["volume"], "entry_price": first["price"] if first else d["price"], "exit_price": d["price"],
+                "realized_pnl": d["profit"], "opened_at": first["time"] if first else d["time"], "closed_at": d["time"],
+                "close_reason": d.get("comment") or "Closed on MT5"})
+
     async def _mt5_sync_loop(self) -> None:
         svc = self.svc
         while True:
@@ -650,6 +665,7 @@ class Orchestrator:
                                       f"Ticket #{ev['ticket']}")
                     snap = await asyncio.to_thread(svc.mt5.sync)
                     svc.state.mt5_sync = snap
+                    self._save_mt5_trades(snap)
                     svc.hub.emit("mt5_sync", snap)
             except asyncio.CancelledError:
                 raise

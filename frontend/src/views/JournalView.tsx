@@ -8,6 +8,7 @@ import { AGENTS, type JournalRow } from "../lib/types";
 import { useT } from "../lib/i18n";
 
 interface Review { day: string; ts: number; text: string }
+const VENUE: Record<string, string> = { paper: "Paper", demo: "Demo", mt5: "MT5", binance_testnet: "Binance testnet", alpaca: "Alpaca" };
 interface Trade { id: string; instrument: string; direction: string; pnl: number; closed_at: number; reason: string; venue: string }
 
 const TONE: Record<string, string> = {
@@ -114,7 +115,7 @@ export function JournalView() {
             {!trades.length && <p className="py-4 text-sm text-slate-500">{translate("No closed trades yet.")}</p>}
             {trades.map((t) => (
               <div key={t.id} className="num flex items-center justify-between border-b border-white/[0.04] py-1.5 text-[11.5px]">
-                <span className="text-slate-300">{t.instrument} {t.direction}</span>
+                <span className="text-slate-300">{t.instrument} {t.direction} <span className="text-slate-500">· {VENUE[t.venue] ?? t.venue}</span></span>
                 <span className="text-slate-500">{t.reason}</span>
                 <span className={t.pnl >= 0 ? "text-profit" : "text-loss"}>{t.pnl >= 0 ? "+" : ""}{usd(t.pnl)}</span>
               </div>
