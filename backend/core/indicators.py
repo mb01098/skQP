@@ -61,7 +61,13 @@ SESSIONS_UTC: dict[str, tuple[int, int]] = {
     "LONDON": (7, 12),
     "NEW_YORK": (12, 21),
 }
+# Where the big markets are open (UTC, winter hours), shown on the badge. The strategy keeps using SESSIONS_UTC above.
+MARKETS_UTC: dict[str, tuple[int, int]] = {"Sydney": (21, 6), "Tokyo": (0, 9), "London": (7, 16), "New York": (12, 21)}
 IST_OFFSET_MIN = 330
+
+
+def open_markets(hour: int) -> list[str]:
+    return [n for n, (a, b) in MARKETS_UTC.items() if (a <= hour < b if a < b else hour >= a or hour < b)]
 
 
 def session_for(ts: int | float | datetime) -> str:
@@ -84,6 +90,7 @@ def session_info(now: datetime | None = None) -> dict:
         "ist": f"{ist_minutes // 60:02d}:{ist_minutes % 60:02d}",
         "day_progress": (now.hour * 60 + now.minute) / 1440.0,
         "windows_utc": SESSIONS_UTC,
+        "open_markets": open_markets(now.hour),
     }
 
 

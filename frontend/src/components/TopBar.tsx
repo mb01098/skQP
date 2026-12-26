@@ -44,6 +44,7 @@ export function SessionBadge() {
       <div className="leading-tight">
         <div className="text-[11px] font-semibold" style={{ color }}>{t(s.session.replace("_", " "))}</div>
         <div className="num text-[10px] text-slate-400">{s.utc} UTC · {s.ist} IST</div>
+        {!!s.open_markets?.length && <div className="text-[10px] text-slate-500">{t("Open")}: {s.open_markets.join(" · ")}{s.open_markets.length > 1 && s.open_markets.includes("London") && s.open_markets.includes("New York") ? " ★" : ""}</div>}
       </div>
     </div>
   );

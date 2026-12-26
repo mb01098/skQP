@@ -114,7 +114,7 @@ export interface Mt5LogRow {
   volume: number | null; message: string; request?: string;
 }
 
-export interface SessionInfo { session: string; utc: string; ist: string; day_progress: number }
+export interface SessionInfo { session: string; utc: string; ist: string; day_progress: number; open_markets?: string[] }
 
 export interface Rules {
   risk_per_trade_pct: number; max_risk_per_trade_pct: number; daily_drawdown_kill_pct: number; max_open_trades: number; trend_max_open: number;

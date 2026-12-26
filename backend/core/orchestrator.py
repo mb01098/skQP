@@ -57,7 +57,7 @@ class Services:
         self.state = RuntimeState()
         self.feed = DemoFeed(INSTRUMENTS)
         self.exchanges = {name: ExchangeFeed(name) for name in EXCHANGES}
-        self.brokers: dict[str, Broker] = {
+        self.brokers: dict[str, Broker] = {} if not settings.crypto_brokers else {
             "binance_testnet": BROKERS["binance_testnet"](settings.binance_testnet_key, settings.binance_testnet_secret),
             "alpaca": BROKERS["alpaca"](settings.alpaca_paper_key, settings.alpaca_paper_secret)}
         self.trade_lock = threading.RLock()  # one order at a time, so a trade cannot be closed twice
@@ -348,6 +348,8 @@ class Orchestrator:
             if account in svc.brokers:
                 svc.state.execution = account
             svc.load_paper()
+        if svc.state.data_source == "mt5" and svc.state.execution != "mt5" and svc.mt5.connected:
+            svc.state.banner = "Prices come from MetaTrader 5, but trades go to the built-in paper account. Pick MetaTrader 5 in the account menu at the top to trade and see P/L on your MT5 account."
         self._reset_day(force=True)
         self._tasks = [asyncio.create_task(self._cycle_loop(), name="cycle"),
                        asyncio.create_task(self._broker_loop(), name="brokers"),

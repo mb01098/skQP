@@ -131,3 +131,9 @@ def tmp_db(tmp_path):
     from backend.core.db import Database
 
     return Database(str(tmp_path / "test.db"))
+
+
+@pytest.fixture(autouse=True)
+def _crypto_brokers_on(monkeypatch):
+    """The metals .env switches the coin brokers off; the tests cover them regardless."""
+    monkeypatch.setenv("CRYPTO_BROKERS", "on")
