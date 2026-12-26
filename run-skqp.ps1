@@ -1,8 +1,8 @@
 param(
     [string]$ProjectRoot = $PSScriptRoot,
     [string]$MT5Path = "C:\Program Files\MetaTrader 5\terminal64.exe",
-    [int]$ApiPort = 8765,
-    [int]$FrontendPort = 5173,
+    [int]$ApiPort = 8766,
+    [int]$FrontendPort = 5174,
     [switch]$OpenBrowser
 )
 
