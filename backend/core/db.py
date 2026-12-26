@@ -58,6 +58,18 @@ CREATE TABLE IF NOT EXISTS mt5_log (
     message TEXT,
     request TEXT
 );
+CREATE TABLE IF NOT EXISTS trader_log (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    ts REAL NOT NULL,
+    account TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    instrument TEXT,
+    side TEXT,
+    qty REAL,
+    price REAL,
+    order_id TEXT,
+    message TEXT
+);
 CREATE TABLE IF NOT EXISTS reviews (
     day TEXT PRIMARY KEY,
     ts REAL NOT NULL,
@@ -109,6 +121,10 @@ class Database:
             r["trace"] = json.loads(r["trace"] or "[]")
         return rows
 
+    def signal_decided(self, signal_id: str) -> bool:
+        """Whether this signal was already traded or refused (errors may be tried again)."""
+        return bool(self._all("SELECT 1 FROM decisions WHERE signal_id=? AND outcome IN ('taken','vetoed') LIMIT 1", (signal_id,)))
+
     def decisions_since(self, ts: float) -> list[dict]:
         rows = self._all("SELECT * FROM decisions WHERE ts>=? ORDER BY id", (ts,))
         for r in rows:
@@ -125,7 +141,14 @@ class Database:
         )
 
     def trades(self, limit: int = 500) -> list[dict]:
-        return self._all("SELECT * FROM trades ORDER BY closed_at DESC LIMIT ?", (limit,))
+        return self._all("SELECT rowid AS seq, * FROM trades ORDER BY closed_at DESC LIMIT ?", (limit,))
+
+    def account_trades(self, venue: str, after: int) -> list[dict]:
+        """Trades of one account saved after row ``after`` (dates do not work: the synthetic market's clock runs ahead)."""
+        return self._all("SELECT rowid AS seq, * FROM trades WHERE venue=? AND rowid>?", (venue, after))
+
+    def last_trade_row(self) -> int:
+        return int(self._all("SELECT COALESCE(MAX(rowid), 0) AS n FROM trades")[0]["n"])
 
     def trades_since(self, ts: float) -> list[dict]:
         return self._all("SELECT * FROM trades WHERE closed_at>=?", (ts,))
@@ -164,6 +187,17 @@ class Database:
 
     def mt5_log(self, limit: int = 100) -> list[dict]:
         return self._all("SELECT * FROM mt5_log ORDER BY id DESC LIMIT ?", (limit,))
+
+    # ---------------------------------------------------------------- trader log (paper and broker accounts)
+    def log_trader(self, account: str, kind: str, message: str, instrument: str = "", side: str = "", qty: Optional[float] = None,
+                   price: Optional[float] = None, order_id: str = "") -> dict:
+        row = {"ts": time.time(), "account": account, "kind": kind, "instrument": instrument, "side": side, "qty": qty, "price": price,
+               "order_id": order_id, "message": message}
+        cur = self._exec("INSERT INTO trader_log (ts, account, kind, instrument, side, qty, price, order_id, message) VALUES (?,?,?,?,?,?,?,?,?)", tuple(row.values()))
+        return {"id": cur.lastrowid, **row}
+
+    def trader_log(self, limit: int = 200) -> list[dict]:
+        return self._all("SELECT * FROM trader_log ORDER BY id DESC LIMIT ?", (limit,))
 
     # ---------------------------------------------------------------- reviews / kv
     def save_review(self, day: str, text: str) -> None:

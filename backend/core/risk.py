@@ -21,6 +21,7 @@ class RiskRules:
     max_risk_per_trade_pct: float = 2.0
     daily_drawdown_kill_pct: float = 4.0
     max_open_trades: int = 2
+    trend_max_open: int = 6  # daily trend trades have their own limit
     min_rr: float = 2.0
     min_confidence: int = 7
     spread_limit_xau_points: float = 35.0
@@ -50,6 +51,8 @@ class RiskRules:
             errs.append("Daily drawdown kill must be between 1% and 10%.")
         if not 1 <= int(merged["max_open_trades"]) <= 10:
             errs.append("Max open trades must be between 1 and 10.")
+        if not 1 <= int(merged["trend_max_open"]) <= 10:
+            errs.append("Max open trend trades must be between 1 and 10.")
         if float(merged["min_rr"]) < 1.0:
             errs.append("Minimum RR cannot be below 1:1.")
         if not 0 <= float(merged["max_cost_r"]) <= 2:
@@ -153,8 +156,13 @@ def evaluate(
     now: Optional[float] = None,
     fee_pct: float = 0.0,
     enabled: bool = True,
+    trend: bool = False,
+    cash: Optional[float] = None,
 ) -> tuple[list[Check], float, float]:
-    """Run every AEGIS check. Returns (checks, volume, risk_amount). Approved iff all checks pass."""
+    """Run every AEGIS check. Returns (checks, volume, risk_amount). Approved iff all checks pass.
+
+    ``trend`` trades have no target, so reward:risk is not checked. ``cash`` caps the position at money the account has.
+    """
     now = now or time.time()
     spec = spec or SPECS[instrument]
     checks: list[Check] = []
@@ -179,12 +187,16 @@ def evaluate(
         dd = max(0.0, (state.day_start_equity - equity) / state.day_start_equity * 100)
     checks.append(Check("Daily drawdown", dd < rules.daily_drawdown_kill_pct, f"{dd:.2f}% today (kill at {rules.daily_drawdown_kill_pct}%)"))
 
-    checks.append(Check("Max open trades", open_trades < rules.max_open_trades, f"{open_trades} open (max {rules.max_open_trades})"))
+    max_open = rules.trend_max_open if trend else rules.max_open_trades
+    checks.append(Check("Max open trades", open_trades < max_open, f"{open_trades} open (max {max_open})"))
 
     risk = abs(entry - stop)
     rr = abs(tp1 - entry) / risk if risk > 0 else 0.0
     geom_ok = (direction == "LONG" and stop < entry < tp1) or (direction == "SHORT" and stop > entry > tp1)
-    checks.append(Check("Risk:Reward", geom_ok and rr + 1e-9 >= rules.min_rr, f"1:{rr:.2f} (min 1:{rules.min_rr:g})" if geom_ok else "Invalid SL/TP geometry"))
+    if trend:
+        checks.append(Check("Stop loss", 0 < stop < entry, "Set, then follows the price up" if 0 < stop < entry else "Invalid stop"))
+    else:
+        checks.append(Check("Risk:Reward", geom_ok and rr + 1e-9 >= rules.min_rr, f"1:{rr:.2f} (min 1:{rules.min_rr:g})" if geom_ok else "Invalid SL/TP geometry"))
 
     if rules.max_cost_r > 0 and risk > 0:
         # one spread, the entry fee and the exit fee, against the distance to the stop
@@ -209,7 +221,10 @@ def evaluate(
 
     risk_pct = min(rules.risk_per_trade_pct, rules.max_risk_per_trade_pct)
     vol, risk_amt = lot_size(equity, risk_pct, entry, stop, spec, tick_value, tick_size)
-    checks.append(Check("Position size", vol > 0, f"{vol} lots risking ${risk_amt:,.2f} ({risk_pct}%)" if vol > 0 else "Stop too wide for minimum lot at this risk"))
+    if cash is not None and vol * entry * spec.contract_size > cash:
+        vol = normalize_volume(cash / (entry * spec.contract_size), spec.volume_min, spec.volume_step, spec.volume_max)
+        risk_amt = round(vol * risk * spec.contract_size, 2)
+    checks.append(Check("Position size", vol > 0, f"{vol} lots risking ${risk_amt:,.2f} ({risk_pct}%)" if vol > 0 else "Not enough free balance" if cash is not None else "Stop too wide for minimum lot at this risk"))
     if vol > 0 and equity > 0 and risk_amt / equity * 100 > rules.max_risk_per_trade_pct + 1e-6:
         checks[-1] = Check("Position size", False, f"Minimum lot risks {risk_amt / equity * 100:.2f}% (> {rules.max_risk_per_trade_pct}%)")
 

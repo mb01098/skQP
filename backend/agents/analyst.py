@@ -16,6 +16,7 @@ from pydantic import ValidationError
 from ..core.indicators import SPECS, fmt_price
 from ..core.models import AgentResult, AgentStatus, AnalystDecision, Setup, SweepDetails, TradePlan
 from ..core.strategy import StrategyParams
+from ..core.trend import CONFIDENCE
 from .base import Agent, CycleContext
 
 log = logging.getLogger("quantpilot.analyst")
@@ -39,6 +40,8 @@ Rules:
 
 
 def _bias(setup: Setup) -> str:
+    if setup.strategy == "trend":
+        return "TREND_LONG"
     return "BULLISH_SWEEP_LONG" if setup.direction == "LONG" else "BEARISH_SWEEP_SHORT"
 
 
@@ -82,6 +85,18 @@ def mock_decision(setup: Setup, params: Optional[StrategyParams] = None) -> Anal
         trade_plan=_plan(setup), reasoning=reasoning,
         invalidation_conditions=[f"5M close back beyond {price(setup.sweep_extreme)} (sweep extreme)",
                                  "No follow-through within 3 candles", "High-impact news hour"],
+    )
+
+
+def trend_decision(setup: Setup) -> AnalystDecision:
+    """The daily trend is a yes-or-no rule, so there is nothing to score or refine."""
+    price = lambda v: fmt_price(setup.instrument, v)  # noqa: E731
+    return AnalystDecision(
+        instrument=setup.instrument, bias="TREND_LONG", confidence_score=CONFIDENCE, htf_level_targeted=f"{setup.level.name} @ {price(setup.level.price)}",
+        sweep_details=SweepDetails(extension_depth=f"{setup.extension_depth:g} %", displacement_quality="n/a"), trade_plan=_plan(setup),
+        reasoning=(f"The daily candle closed {setup.extension_depth:g}% above {price(setup.level.price)}, the highest price of the days before it. "
+                   f"There is no profit target: the stop starts at {price(setup.stop_loss)} and follows the price up."),
+        invalidation_conditions=["Price falls to the trailing stop", "A daily close below the lowest price of the same number of days"],
     )
 
 
@@ -178,6 +193,10 @@ class AnalystAgent(Agent):
     def _run(self, ctx: CycleContext) -> AgentResult:
         setup = ctx.setup
         assert setup is not None
+        if setup.strategy == "trend":
+            decision = ctx.decision = trend_decision(setup)
+            return AgentResult(agent=self.name, status=AgentStatus.OK, confidence=1.0, summary=decision.reasoning,
+                               data={"decision": decision.model_dump(), "source": "daily trend rule", "notes": []})
         source = "rule-based mock"
         params = ctx.services.params_for(ctx.instrument)
         notes: list[str] = []

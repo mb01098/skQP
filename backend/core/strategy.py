@@ -36,6 +36,9 @@ class StrategyParams:
     # Average 5M gold range ($) the XAU pip distances fit; wilder markets scale them up. 0 = off.
     # Off by default: 0.85 (the demo market's range) did worse than fixed distances on held-out gold, Jul 2025 - Feb 2026.
     xau_ref_range: float = 0.0
+    # Daily trend (core/trend.py): buy a close above the highest price of this many days, stop this many average daily ranges away
+    trend_days: int = 20
+    trend_atr_mult: float = 3.0
 
     def to_dict(self) -> dict:
         return asdict(self)

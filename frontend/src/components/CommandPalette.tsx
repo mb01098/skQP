@@ -26,7 +26,7 @@ export function CommandPalette() {
       { id: "j", label: "Go to Journal", hint: "View", run: go("journal") },
       { id: "strat", label: "Go to Strategy", hint: "View", run: go("strategy") },
       { id: "st", label: "Go to Settings & Guardrails", hint: "View", run: go("settings") },
-      { id: "demo", label: "Run Demo Scenario", hint: "Action", run: () => void post("/api/demo/scenario", {}) },
+      { id: "brk", label: "Go to Broker", hint: "View", run: go("broker") },
       ...instruments.map((i) => ({ id: i, label: `Switch instrument: ${i}`, hint: "Market", run: () => st().set({ instrument: i }) })),
       { id: "mode", label: "Toggle Beginner / Pro", hint: "Display", run: () => st().toggle("beginner") },
       { id: "snd", label: "Toggle sound", hint: "Display", run: () => st().toggle("sound") },

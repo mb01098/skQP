@@ -123,6 +123,7 @@ class MT5Bridge:
         self.connected = False
         self.login_error = ""
         self.last_health: dict = {}
+        self._offers: dict[tuple[str, str], bool] = {}
         self.symbol_map: dict[str, str] = {**self.DEFAULT_MAP, **(db.kv_get("mt5_symbol_map", {}) or {})}
         self.meta: dict[str, dict] = db.kv_get("mt5_position_meta", {}) or {}
         self._last_order_ts: dict[str, float] = {}
@@ -253,8 +254,21 @@ class MT5Bridge:
                     issues.append({"code": f"symbol_{inst}", "message": f"Symbol '{sym}' is not available at this broker.",
                                    "fix": f"Open Settings > Symbol mapping and choose the broker's name for {inst}."})
             out["symbols"] = syms
+        for i in out["issues"]:
+            inst = i["code"].removeprefix("symbol_")
+            if inst != i["code"] and self._not_offered(inst, (out.get("account") or {}).get("server", "")):
+                name = {"BTCUSD": "Bitcoin (BTCUSD)", "XAUUSD": "gold (XAUUSD)"}.get(inst, inst)
+                i["message"] = f"This MT5 broker does not offer {name}."
+                i["fix"] = "Nothing is broken and other symbols still work." + (
+                    " For Bitcoin, choose another account on the Broker page, or log in to an MT5 broker that lists it." if inst == "BTCUSD" else "")
         self.last_health = out
         return out
+
+    def _not_offered(self, instrument: str, server: str) -> bool:
+        """Whether the broker lists nothing for this market. Remembered per server: reading 13,000 symbols takes a while."""
+        if (instrument, server) not in self._offers:
+            self._offers[instrument, server] = bool(self.detect_symbols().get(instrument))
+        return not self._offers[instrument, server]
 
     def is_ready(self) -> bool:
         h = self.last_health

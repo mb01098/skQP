@@ -19,6 +19,8 @@ class ScoutAgent(Agent):
             try:
                 candles = feed.rates(ctx.instrument)
                 ctx.spread_points = feed.spread_points(ctx.instrument) if candles else 0.0
+                if svc.strategy_for(ctx.instrument) == "trend":
+                    ctx.days = feed.daily(ctx.instrument)
             except ExchangeError as exc:
                 ctx.halted = True
                 return AgentResult(agent=self.name, status=AgentStatus.ERROR, summary=f"{ctx.instrument}: {exc}")

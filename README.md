@@ -1,6 +1,6 @@
 # QUANT PILOT
 
-A seven-agent AI trading desk that trades a **Liquidity Sweep** (stop-hunt reversal) strategy on **XAUUSD** and **BTCUSD**, with a 3D mission-control interface. It runs in **Demo Mode** by default: a synthetic market with realistic, planted liquidity sweeps, plus paper trading. You need no broker and no API key.
+A seven-agent trading desk with a **daily trend** strategy for ten large coins and a 5-minute **Liquidity Sweep** strategy for **XAUUSD** and **BTCUSD**, with a 3D mission-control interface. It starts on the built-in paper account with real Binance prices. You need no broker and no API key. A synthetic market is still available under **Settings → Market data**.
 
 > **Educational use only. Not financial advice. Trading involves risk of loss.** Nothing here promises profits. Backtests on synthetic or historical data do not predict future results.
 
@@ -23,7 +23,7 @@ python run.py                                                                   
 
 Press `Ctrl+C` to stop both. To restart, run `python run.py` again.
 
-**Quick start:** the app opens directly on **Agent Constellation**. Click **Run Demo Scenario** to watch the beams flow through the agents, then open **Chart** to see the sweep, the trade ladder and the "Why this trade?" checklist.
+**Quick start:** choose where to trade with the account button at the top (**Built-in paper** or a broker's paper account), then open **Strategy** to see what each symbol trades and **Broker** for connections and the trader log.
 
 ## Adding the Claude API key
 
@@ -34,13 +34,36 @@ The Analyst receives the Hunter's candidate plus compact context and must return
 
 ## Real crypto prices (Binance, Coinbase, Kraken)
 
-In **Settings → Mode → Market data**, choose an exchange. The desk then runs on BTC, ETH, BNB, XRP, SOL, TRX, HYPE, ZEC, DOGE and LINK with live public prices. No account or API key is needed, and **no real orders are ever sent**: all trades are paper trades. The choice is remembered after a restart.
+In **Settings → Mode → Market data**, choose an exchange. The desk then runs on BTC, ETH, BNB, XRP, SOL, TRX, HYPE, ZEC, DOGE and LINK with live public prices. No account or API key is needed for prices. The choice is remembered after a restart.
 
 - Binance prices are in USDT. Coinbase does not list TRX. Kraken only publishes 2.5 days of 5M candles, so it cannot be used in the Backtest Lab.
 - Every entry pays the live spread and every order pays the exchange fee. The defaults are lowest-tier market-order fees; set your own with `BINANCE_FEE_PCT`, `COINBASE_FEE_PCT` and `KRAKEN_FEE_PCT` in `.env`.
 - Changing the market data closes open paper trades at their last price.
 - Short trades and positions larger than the balance assume a margin or futures account. Funding and borrowing costs are not included.
-- With default settings, the strategy **lost money on all ten coins after fees** over 60 days of Binance prices (Oct-Dec 2026).
+- Coins trade the **daily trend** below. The 5-minute sweep strategy **lost money on all ten coins after fees** over 60 days of Binance prices (Oct-Dec 2026); you can still choose it per symbol in **Strategy → Edit**.
+
+### Daily trend strategy (coins on exchange prices)
+- **Buy** when a daily candle (00:00 UTC) closes above the highest price of the previous 20 days. Buy only. If the app was closed at that moment it still buys up to 12 hours later.
+- **Sell** at a stop 3 average daily ranges below the price. It moves up at each daily close and never down. A close below the 20-day low also sells. There is no profit target.
+- **Size:** 1% of the account at risk per trade, never more than the free cash, at most 6 coins at once (**Max open trend trades**).
+- **Tests** (Binance prices, 0.1% fee, one $10,000 account, 6 coins at most): 2018-2026 made money overall, mostly in 2020-2021. It lost about 10% in 2022, and January 2025 to March 2026 was nearly flat (+2%). The worst drop was about 18%. The coins tested are today's largest, which flatters the past.
+- Open trades and the balance are saved. After a restart, every 5M candle since then (up to 60 days) is applied, so missed stops are still handled. **While the app is closed, nothing is sold.**
+
+## Trading accounts and brokers
+
+The account button at the top and the **Broker** page show every account, whether it is connected, and which one is in use. The **trader log** lists each connection, order and close.
+
+| Account | Coins | Set up |
+|---|---|---|
+| **Built-in paper** | all 10 | nothing |
+| **Binance Testnet** | all 10 | keys from <https://testnet.binance.vision> into `BINANCE_TESTNET_KEY` / `BINANCE_TESTNET_SECRET` |
+| **Alpaca Paper** (US) | those Alpaca lists | paper keys into `ALPACA_PAPER_KEY` / `ALPACA_PAPER_SECRET` |
+| **MetaTrader 5** | gold and Bitcoin, 5-minute strategy, if the broker offers them | see below |
+
+- Binance and Alpaca orders can only go to their **test servers**; the addresses are fixed in the code, so real-money keys do not work. Restart after changing `.env`.
+- The desk manages its own $10,000 on each account and books the broker's fill prices. Stops are watched by the app, not left at the broker.
+- **Send $20 test order** buys and sells a little Bitcoin to prove the connection works.
+- Close open broker trades before switching account or price source. Binance wipes test accounts about once a month.
 
 ## Switching from Demo to MetaTrader 5 (Windows only)
 
@@ -51,7 +74,7 @@ In **Settings → Mode → Market data**, choose an exchange. The desk then runs
 5. In **Settings → MT5 symbols**, confirm your broker's names (for example `XAUUSDm` or `GOLD`). Candidates are auto-detected.
 6. Use **Send test order** (Settings or Signals). It places the minimum lot on the demo account and closes it, so it appears in MT5's Trade tab and then History.
 
-The **MT5 status card** checks the bridge every 10 seconds: terminal connected, Algo Trading, account trade permission, the configured account actually logged in, and symbol availability. Every failure shows the exact fix. If MT5 drops, the desk falls back to Demo/Paper automatically and says so.
+The **MT5 status card** checks the bridge every 10 seconds: terminal connected, Algo Trading, account trade permission, the configured account actually logged in, and symbol availability. Every failure shows the exact fix. If MT5 drops, the desk falls back to the built-in paper account with Binance prices and says so.
 
 **Order flow** (only after Guardian approval): build the request (volume normalized to min/step/max; fill mode FOK → IOC → RETURN), validate SL/TP against the stops and freeze levels, run `order_check`, then `order_send` (with one requote retry), then confirm the fill via `positions_get`. Every step is logged in the **MT5 Execution Log** with its retcode, ticket and fill price. Open positions are then managed: break-even at 1R, 50% partial close at TP1, and a trailing stop toward TP2. Positions and deals sync every 2 seconds, so manual changes in the terminal also appear in the app.
 
@@ -74,7 +97,7 @@ backend/
   config.py             .env settings (secrets never printed)
   agents/               base.py + one file per agent
   core/                 orchestrator, strategy, indicators, risk, paper_engine, mt5_client,
-                        demo_data, exchange, backtest, db, models, events
+                        demo_data, exchange, brokers, trend, backtest, db, models, events
 frontend/src/
   components/ scenes/ views/ store/ lib/
 tests/                  strategy, risk, schema, MT5 bridge (mocked), optional MT5 integration

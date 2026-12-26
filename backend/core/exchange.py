@@ -17,10 +17,13 @@ from .indicators import SPECS
 log = logging.getLogger("quantpilot.exchange")
 
 BAR = 300
+DAY = 86400
+DAYS_KEPT = 200  # enough for the 20-day average range to settle
 BARS_KEPT = 1000  # the Cartographer needs 864 + the sweep window
 LABELS = {"binance": "Binance", "coinbase": "Coinbase", "kraken": "Kraken"}
 EXCHANGES = tuple(LABELS)
 PAGE = {"binance": 1000, "coinbase": 300, "kraken": 720}
+INTERVAL = {"binance": {BAR: "5m", DAY: "1d"}, "coinbase": {BAR: 300, DAY: 86400}, "kraken": {BAR: 5, DAY: 1440}}
 MIN_GAP_S = {"binance": 0.05, "coinbase": 0.15, "kraken": 1.1}  # stays under each public rate limit
 NOT_LISTED = {"coinbase": {"TRXUSD"}}
 KRAKEN_BASE = {"BTC": "XBT", "DOGE": "XDG"}
@@ -52,6 +55,8 @@ class ExchangeFeed:
         self._bars: dict[str, list[dict]] = {}
         self._retry_at: dict[str, float] = {}
         self._spreads: dict[str, tuple[float, float]] = {}
+        self._days: dict[str, list[dict]] = {}
+        self._days_retry_at: dict[str, float] = {}
 
     # ---------------------------------------------------------------- transport
     def symbol(self, instrument: str) -> str:
@@ -83,27 +88,27 @@ class ExchangeFeed:
         raise ExchangeError(f"{self.label} did not answer. Check the internet connection.")
 
     # ---------------------------------------------------------------- candles
-    def _page(self, instrument: str, start: int, end: int) -> list[dict]:
+    def _page(self, instrument: str, start: int, end: int, bar: int = BAR) -> list[dict]:
         """Closed candles opening in [start, end). Kraken ignores ``end`` and only keeps the last 720."""
-        s = self.symbol(instrument)
+        s, iv = self.symbol(instrument), INTERVAL[self.name][bar]
         if self.name == "binance":
-            body, now = self._get(f"https://data-api.binance.vision/api/v3/klines?symbol={s}&interval=5m&limit=1000&startTime={start * 1000}&endTime={end * 1000 - 1}")
+            body, now = self._get(f"https://data-api.binance.vision/api/v3/klines?symbol={s}&interval={iv}&limit=1000&startTime={start * 1000}&endTime={end * 1000 - 1}")
             rows = [(r[0] // 1000, r[1], r[2], r[3], r[4], r[5]) for r in body]
         elif self.name == "coinbase":
-            body, now = self._get(f"https://api.exchange.coinbase.com/products/{s}/candles?granularity=300&start={start}&end={end - 1}")
+            body, now = self._get(f"https://api.exchange.coinbase.com/products/{s}/candles?granularity={iv}&start={start}&end={end - 1}")
             rows = [(r[0], r[3], r[2], r[1], r[4], r[5]) for r in body]  # time, low, high, open, close, volume
         else:
-            body, now = self._get(f"https://api.kraken.com/0/public/OHLC?pair={s}&interval=5&since={start - 1}")
+            body, now = self._get(f"https://api.kraken.com/0/public/OHLC?pair={s}&interval={iv}&since={start - 1}")
             rows = [(r[0], r[1], r[2], r[3], r[4], r[6]) for r in next(v for k, v in body.items() if k != "last")]
         return [{"time": int(t), "open": float(o), "high": float(h), "low": float(lo), "close": float(c), "volume": float(v)}
-                for t, o, h, lo, c, v in sorted(rows, key=lambda r: r[0]) if start <= t < end and t + BAR <= now]
+                for t, o, h, lo, c, v in sorted(rows, key=lambda r: r[0]) if start <= t < end and t + bar <= now]
 
-    def _range(self, instrument: str, start: int, end: int, progress: Optional[Callable[[float], None]] = None) -> list[dict]:
-        step = PAGE[self.name] * BAR
+    def _range(self, instrument: str, start: int, end: int, progress: Optional[Callable[[float], None]] = None, bar: int = BAR) -> list[dict]:
+        step = PAGE[self.name] * bar
         starts = list(range(start, end, step))
         out: dict[int, dict] = {}
         with ThreadPoolExecutor(4) as pool:
-            for n, page in enumerate(pool.map(lambda a: self._page(instrument, a, min(end, a + step)), starts), 1):
+            for n, page in enumerate(pool.map(lambda a: self._page(instrument, a, min(end, a + step), bar), starts), 1):
                 out.update((c["time"], c) for c in page)
                 if progress:
                     progress(n / len(starts))
@@ -125,6 +130,31 @@ class ExchangeFeed:
                 bars = (bars + self._range(instrument, start, end))[-BARS_KEPT:]
                 self._bars[instrument] = bars
             return bars[-count:]
+
+    def daily(self, instrument: str) -> list[dict]:
+        """Closed UTC days, oldest first (kept until the next day closes)."""
+        if instrument not in self._locks:
+            return []
+        with self._locks[instrument]:
+            days, now = self._days.get(instrument, []), time.time()
+            if (not days or now >= days[-1]["time"] + 2 * DAY) and now >= self._days_retry_at.get(instrument, 0.0):
+                self._days_retry_at[instrument] = now + 20
+                end = int(now) // DAY * DAY + DAY
+                days = self._days[instrument] = self._range(instrument, end - DAYS_KEPT * DAY, end, bar=DAY) or days
+            return days
+
+    def between(self, instrument: str, start: int, end: int) -> list[dict]:
+        """5M candles in [start, end), to catch up after the app was closed. Goes back 60 days at most."""
+        return self._range(instrument, max(start, end - 60 * DAY), end)
+
+    def daily_history(self, instrument: str, days: int) -> list[dict]:
+        """Past closed days for a trend test, with today's spread (in %) applied to each."""
+        if instrument not in self.instruments:
+            raise ExchangeError(f"{self.label} does not list {instrument}.")
+        end = int(time.time()) // DAY * DAY + DAY
+        bars = self._range(instrument, end - days * DAY, end, bar=DAY)
+        pct = self.spread(instrument) / bars[-1]["close"] if bars else 0.0
+        return [{**b, "spread": b["close"] * pct} for b in bars]
 
     def last_price(self, instrument: str) -> Optional[float]:
         bars = self._bars.get(instrument)

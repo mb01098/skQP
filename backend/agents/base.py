@@ -28,6 +28,7 @@ class CycleContext:
     equity: float = 0.0
     tick_value: Optional[float] = None
     tick_size: Optional[float] = None
+    days: list[dict] = field(default_factory=list)  # closed daily candles, trend strategy only
     levels: list[LiquidityLevel] = field(default_factory=list)
     setups: list[Setup] = field(default_factory=list)
     setup: Optional[Setup] = None

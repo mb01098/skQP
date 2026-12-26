@@ -23,6 +23,7 @@ const SignalsView = lazy(() => import("./views/SignalsView").then((m) => ({ defa
 const BacktestView = lazy(() => import("./views/BacktestView").then((m) => ({ default: m.BacktestView })));
 const JournalView = lazy(() => import("./views/JournalView").then((m) => ({ default: m.JournalView })));
 const SettingsView = lazy(() => import("./views/SettingsView").then((m) => ({ default: m.SettingsView })));
+const BrokerView = lazy(() => import("./views/BrokerView").then((m) => ({ default: m.BrokerView })));
 const StrategyView = lazy(() => import("./views/StrategyView").then((m) => ({ default: m.StrategyView })));
 
 function Banner() {
@@ -50,6 +51,7 @@ function View({ id }: { id: ViewId }) {
     case "signals": return <SignalsView />;
     case "backtest": return <BacktestView />;
     case "journal": return <JournalView />;
+    case "broker": return <BrokerView />;
     case "strategy": return <StrategyView />;
     case "settings": return <SettingsView />;
   }

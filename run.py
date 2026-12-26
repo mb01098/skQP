@@ -114,7 +114,7 @@ def main() -> int:
     print("-" * 64)
     print("  Quick start")
     print(f"  1. Open http://localhost:{frontend_port}; Agent Constellation opens by default")
-    print("  2. Click 'Run Demo Scenario' to watch a full liquidity sweep")
+    print("  2. Click 'Broker' to choose the built-in paper account or a broker's paper account")
     print("  3. Click any agent orb in the Constellation to inspect it")
     print("  4. Settings: tune AEGIS rules; connect MT5 (Windows) for demo orders")
     print("  5. Add ANTHROPIC_API_KEY to .env to let Claude run the Analyst")

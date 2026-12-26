@@ -23,6 +23,7 @@ const RULE_FIELDS: { k: keyof Rules; label: string; tip: string; step: number; b
   { k: "max_risk_per_trade_pct", label: "Max risk per trade %", tip: "Hard ceiling. If the minimum lot would risk more than this, the trade is vetoed.", step: 0.1 },
   { k: "daily_drawdown_kill_pct", label: "Daily drawdown kill %", tip: "When today's equity drop reaches this, every new signal is vetoed until tomorrow.", step: 0.5, basic: true },
   { k: "max_open_trades", label: "Max open trades", tip: "Maximum simultaneous positions.", step: 1, basic: true },
+  { k: "trend_max_open", label: "Max open trend trades", tip: "Most coins the daily trend may hold at once. More coins earned more in tests, with deeper drops.", step: 1, basic: true },
   { k: "min_rr", label: "Minimum RR (1:x)", tip: "Reward to TP1 divided by risk to SL must be at least this.", step: 0.1, basic: true },
   { k: "min_confidence", label: "Minimum confidence", tip: "Analyst confidence (1-10) required to trade.", step: 1, basic: true },
   { k: "spread_limit_xau_points", label: "XAUUSD spread limit (pts)", tip: "Veto when gold's spread exceeds this many points (1 pt = $0.01).", step: 1 },
@@ -30,6 +31,11 @@ const RULE_FIELDS: { k: keyof Rules; label: string; tip: string; step: number; b
   { k: "spread_limit_crypto_pct", label: "Other coins spread limit (%)", tip: "Veto when a coin's spread exceeds this share of its price (every coin except BTC).", step: 0.01 },
   { k: "max_cost_r", label: "Max trading cost (share of risk)", tip: "Veto when fees plus spread would use more than this share of the money risked. 0.25 = a quarter. 0 turns it off.", step: 0.05, basic: true },
   { k: "cooldown_minutes", label: "Cooldown (minutes)", tip: "After a trade on a level, ignore that same level for this long (duplicate-signal protection).", step: 5 },
+];
+
+const TREND_FIELDS: { k: keyof Params; label: string; tip: string; min: number; max: number; step: number }[] = [
+  { k: "trend_days", label: "Breakout days", tip: "Buy when a daily candle closes above the highest price of this many days.", min: 5, max: 100, step: 5 },
+  { k: "trend_atr_mult", label: "Trailing stop distance (× average daily range)", tip: "How far below the price the stop follows. Closer stops sell earlier.", min: 1, max: 10, step: 0.5 },
 ];
 
 const PARAM_FIELDS: { k: keyof Params; label: string; tip: string; min: number; max: number; step: number; basic?: boolean }[] = [
@@ -48,10 +54,10 @@ const PARAM_FIELDS: { k: keyof Params; label: string; tip: string; min: number; 
 
 function ModeSwitch() {
   const t = useT();
-  const { dataSource, execution, mt5, exchanges } = useStore();
+  const { dataSource, execution, mt5, exchanges, accounts } = useStore();
+  const account = accounts.find((a) => a.selected)?.label ?? "Built-in paper";
   const [busy, setBusy] = useState(false);
   const exchange = exchanges.find((x) => x.id === dataSource);
-  const ready = !!mt5?.connected && !(mt5?.issues ?? []).some((i) => ["algo", "account_trade", "terminal", "account_mismatch", "clock"].includes(i.code));
   const setMode = async (body: Record<string, string>) => {
     setBusy(true);
     try {
@@ -74,14 +80,13 @@ function ModeSwitch() {
             <Btn key={x.id} on={dataSource === x.id} label={`${x.label} · ${x.instruments.length} ${t("coins")}`} onClick={() => setMode({ data_source: x.id })} disabled={busy || execution === "mt5"} />
           ))}
         </div>
-        {exchange && <p className="text-[11.5px] text-cyan-100/80">{exchange.label}: {t("real prices, paper trades only. Each order is charged the live spread plus a fee of")} {exchange.fee_pct}%. {t("Changing market data closes open paper trades.")}</p>}
+        {exchange && <p className="text-[11.5px] text-cyan-100/80">{exchange.label}: {t("real prices. Built-in paper trades are charged the live spread plus a fee of")} {exchange.fee_pct}%. {t("Changing market data closes open paper trades.")}</p>}
         <div className="flex items-center gap-3">
-          <span className="w-24 text-xs text-slate-400">{t("Execution")}</span>
-          <Btn on={execution === "paper"} label={t("Paper engine")} onClick={() => setMode({ execution: "paper" })} />
-          <Btn on={execution === "mt5"} label={t("MT5 orders")} onClick={() => setMode({ execution: "mt5" })} disabled={!ready}
-            title={!ready ? t("MT5 must be connected, Algo Trading enabled and the configured account logged in") : ""} />
+          <span className="w-24 text-xs text-slate-400">{t("Trading account")}</span>
+          <span className="text-xs font-semibold text-white">{t(account)}</span>
+          <button className="btn-ghost px-3 py-2 text-xs" onClick={() => useStore.getState().setView("broker")}>{t("Change account")} →</button>
         </div>
-        <p className="text-[11.5px] text-slate-400">{t("Paper is the default. MT5 orders go to a DEMO account only unless Live is unlocked below.")}</p>
+        <p className="text-[11.5px] text-slate-400">{t("Built-in paper is the default. MT5 orders go to a DEMO account only unless Live is unlocked below.")}</p>
       </div>
     </Glass>
   );
@@ -215,7 +220,19 @@ function Guardrails() {
           </label>
         )}
       </div>
-      <div className="label mt-5">{t("Liquidity sweep strategy")}</div>
+      <div className="label mt-5">{t("Daily trend strategy (coins)")}</div>
+      <div className="mt-2 grid grid-cols-1 gap-x-6 gap-y-3 md:grid-cols-2">
+        {TREND_FIELDS.map((f) => (
+          <label key={f.k} className="text-[11.5px] text-slate-400">
+            <span className="flex items-center justify-between">
+              <span className="flex items-center">{t(f.label)}<Tip text={t(f.tip)} /></span>
+              <span className="num text-cyan-200">{p[f.k]}</span>
+            </span>
+            <input type="range" min={f.min} max={f.max} step={f.step} value={p[f.k]} onChange={(e) => setP({ ...p, [f.k]: Number(e.target.value) })} className="mt-1 w-full accent-cyan-400" />
+          </label>
+        ))}
+      </div>
+      <div className="label mt-5">{t("5-minute sweep strategy (gold, MT5)")}</div>
       <div className="mt-2 grid grid-cols-1 gap-x-6 gap-y-3 md:grid-cols-2">
         {PARAM_FIELDS.filter((f) => !beginner || f.basic).map((f) => (
           <label key={f.k} className="text-[11.5px] text-slate-400">

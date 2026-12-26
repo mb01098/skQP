@@ -1,7 +1,7 @@
 import { useStore } from "../store/useStore";
-import { api } from "./api";
+import { api, post } from "./api";
 import { play } from "./sound";
-import type { AgentResult, Candle, CycleSummary, Instrument, Kpis, Mt5Deal, Mt5Health, Mt5LogRow, Mt5Position, SessionInfo } from "./types";
+import type { Account, AgentResult, Candle, CycleSummary, Instrument, Kpis, Mt5Deal, Mt5Health, Mt5LogRow, Mt5Position, SessionInfo, TraderLogRow } from "./types";
 
 const S = () => useStore.getState();
 
@@ -16,6 +16,7 @@ export async function loadState(): Promise<void> {
     session: d.session as SessionInfo, rules: d.rules as never, params: d.params as never,
     mt5: d.mt5 as Mt5Health, confirmPhrase: d.confirm_phrase as string, mt5ModeEnv: d.mt5_mode_env as string,
     lastCycle: d.last_cycle as never, instruments, exchanges: d.exchanges as never, prices: d.prices as never, symbols: d.symbols as never, tests: d.tests as never,
+    accounts: d.accounts as Account[], strategies: d.strategies as never,
     instrument: instruments.includes(S().instrument) ? S().instrument : instruments[0],
     mt5Positions: ((d.mt5_sync as { positions: Mt5Position[] })?.positions ?? []),
     mt5Deals: ((d.mt5_sync as { deals: Mt5Deal[] })?.deals ?? []),
@@ -30,6 +31,21 @@ export async function loadCandles(instrument: Instrument): Promise<void> {
 export async function loadMt5Log(): Promise<void> {
   const d = await api<{ log: Mt5LogRow[] }>("/api/mt5/log?limit=80");
   S().set({ mt5Log: d.log });
+}
+
+export async function loadAccounts(): Promise<void> {
+  const d = await api<{ accounts: Account[]; log: TraderLogRow[] }>("/api/accounts");
+  S().set({ accounts: d.accounts, traderLog: d.log });
+}
+
+/** Trade on another account. Coins need exchange prices, so leaving MetaTrader or synthetic prices picks Binance. */
+export async function chooseAccount(id: string): Promise<void> {
+  const s = S();
+  const real = s.exchanges.some((x) => x.id === s.dataSource);
+  const r = await post<{ ok: boolean; message?: string }>("/api/mode", { execution: id, ...(id === "paper" && !real ? { data_source: "binance" } : {}) });
+  const label = s.accounts.find((a) => a.id === id)?.label ?? id;
+  s.pushToast(r.ok ? { level: "success", title: label, message: "The desk now trades on this account." } : { level: "warning", title: `${label} not selected`, message: r.message ?? "" });
+  await Promise.all([loadState(), loadAccounts()]);
 }
 
 type Msg = { type: string; data: any; ts: number };
@@ -79,7 +95,7 @@ function handle(msg: Msg): void {
       if ((d as Mt5LogRow).kind === "order_filled") s.set({ mt5Pulse: s.mt5Pulse + 1 });
       break;
     case "mode":
-      s.set({ mode: d.mode, dataSource: d.data_source, execution: d.execution, banner: null });
+      s.set({ mode: d.mode, dataSource: d.data_source, execution: d.execution, banner: null, accounts: d.accounts, strategies: d.strategies });
       if (d.data_source !== s.dataSource) {
         // another market: drop the old one's prices, levels and setups
         const instrument = d.instruments.includes(s.instrument) ? s.instrument : d.instruments[0];
@@ -94,10 +110,16 @@ function handle(msg: Msg): void {
       s.set({ rules: d.rules, params: d.params });
       break;
     case "symbols":
-      s.set({ symbols: d });
+      s.set({ symbols: d.symbols, strategies: d.strategies });
       break;
     case "tests":
       s.set({ tests: { ...s.tests, ...d } });
+      break;
+    case "accounts":
+      s.set({ accounts: d });
+      break;
+    case "trader_log":
+      s.set({ traderLog: [d as TraderLogRow, ...s.traderLog].slice(0, 200) });
       break;
     case "kill_switch":
       play("kill");

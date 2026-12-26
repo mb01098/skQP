@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import threading
 import time
 import uuid
 from dataclasses import dataclass, field, fields, replace
@@ -13,17 +14,19 @@ from ..agents import (AnalystAgent, CartographerAgent, ChroniclerAgent, Executio
                       PIPELINE_ORDER, ScoutAgent)
 from ..agents.base import CycleContext
 from ..agents.chronicler import build_daily_review
-from ..config import INSTRUMENTS, Settings
+from ..config import CRYPTO, INSTRUMENTS, Settings
+from .brokers import BROKERS, Broker, BrokerError
 from .db import Database
 from .demo_data import DemoFeed
 from .events import EventHub
 from .exchange import BAR, EXCHANGES, ExchangeError, ExchangeFeed
-from .indicators import session_for, session_info
-from .models import AgentStatus
+from .indicators import session_info
+from .models import AgentStatus, Position
 from .mt5_client import MT5Bridge
 from .paper_engine import PaperEngine
 from .risk import GuardianState, RiskRules
-from .strategy import StrategyParams, map_liquidity
+from .strategy import StrategyParams
+from .trend import DAY, atr_series, next_stop
 
 log = logging.getLogger("quantpilot.orchestrator")
 
@@ -31,9 +34,8 @@ log = logging.getLogger("quantpilot.orchestrator")
 @dataclass
 class RuntimeState:
     data_source: str = "demo"  # demo | mt5 | binance | coinbase | kraken
-    execution: str = "paper"  # paper | mt5
+    execution: str = "paper"  # paper | mt5 | binance_testnet | alpaca
     paused: bool = False
-    scenario_until: float = 0.0
     banner: Optional[str] = None
     cycles: int = 0
     last_cycle: dict[str, dict] = field(default_factory=dict)
@@ -55,6 +57,10 @@ class Services:
         self.state = RuntimeState()
         self.feed = DemoFeed(INSTRUMENTS)
         self.exchanges = {name: ExchangeFeed(name) for name in EXCHANGES}
+        self.brokers: dict[str, Broker] = {
+            "binance_testnet": BROKERS["binance_testnet"](settings.binance_testnet_key, settings.binance_testnet_secret),
+            "alpaca": BROKERS["alpaca"](settings.alpaca_paper_key, settings.alpaca_paper_secret)}
+        self.trade_lock = threading.RLock()  # one order at a time, so a trade cannot be closed twice
         self.paper = PaperEngine(settings.starting_balance)
         self.mt5 = MT5Bridge(self.db, login=settings.mt5_login, password=settings.mt5_password, server=settings.mt5_server,
                              path=settings.mt5_path, magic=settings.mt5_magic, deviation=settings.mt5_deviation,
@@ -66,6 +72,7 @@ class Services:
                        ExecutionerAgent(), ChroniclerAgent()]
         self.trades_taken = 0
         self.last_prices: dict[str, float] = {}
+        self.paper_seen: dict[str, int] = {}  # last 5M candle applied to saved trades before a restart
 
     # ---------------------------------------------------------------- helpers used by agents
     def instruments(self) -> tuple[str, ...]:
@@ -87,13 +94,132 @@ class Services:
     def symbol_enabled(self, instrument: str) -> bool:
         return self.symbols.get(instrument, {}).get("enabled", True)
 
+    def strategy_for(self, instrument: str, source: Optional[str] = None) -> str:
+        """Coins on real exchange prices trade the daily trend unless Strategy says otherwise; gold, MT5 and Demo trade sweeps."""
+        if (source or self.state.data_source) not in EXCHANGES:
+            return "sweep"
+        return self.symbols.get(instrument, {}).get("strategy", "trend")
+
+    def broker(self) -> Optional[Broker]:
+        """The outside broker whose paper account is selected, if any."""
+        return self.brokers.get(self.state.execution)
+
+    def log_order(self, account: str, kind: str, message: str, instrument: str = "", side: str = "", qty: Optional[float] = None,
+                  price: Optional[float] = None, order_id: str = "") -> None:
+        self.hub.emit("trader_log", self.db.log_trader(account, kind, message, instrument, side, qty, price, order_id))
+
+    def accounts(self) -> list[dict]:
+        """Every account the desk can trade on, and which one is in use."""
+        def row(id_: str, label: str, **kw: Any) -> dict:
+            base = {"id": id_, "label": label, "selected": self.state.execution == id_, "configured": True, "connected": True, "message": "",
+                    "account": None, "coins": [], "note": "", "signup": "", "env": []}
+            return {**base, **kw}
+
+        out = [row("paper", "Built-in paper", message="Ready.", coins=list(CRYPTO), note="Simulated on this computer with real prices, spread and fees. No sign-up.")]
+        for b in self.brokers.values():
+            out.append(row(b.id, b.label, configured=b.configured, coins=list(b.coins), note=b.note, signup=b.signup, env=list(b.env),
+                           **{k: b.last[k] for k in ("connected", "message", "account")}))
+        h = self.mt5.last_health or {}
+        acc, issues = h.get("account") or {}, h.get("issues") or []
+        ready = self.mt5.connected and self.mt5.is_ready()
+        out.append(row("mt5", "MetaTrader 5", configured=bool(acc), connected=ready, coins=[i for i in INSTRUMENTS if (h.get("symbols") or {}).get(i)],
+                       message=("Connected." if not issues else issues[0]["message"]) if ready else (issues[0]["fix"] if issues else "Open MetaTrader 5 and log in."),
+                       note="Gold and Bitcoin with the 5-minute strategy, if your MT5 broker offers them.",
+                       account={"number": f"…{str(acc['login'])[-4:]} · {acc.get('server', '')} · {acc.get('trade_mode', '')}", "cash": acc.get("balance"),
+                                "equity": acc.get("equity"), "currency": acc.get("currency", "")} if acc.get("login") else None))
+        return out
+
+    def use_account(self, account: str) -> Optional[str]:
+        """Trade on the built-in paper account or a broker's. Returns why not, or None when switched (blocking)."""
+        if account == self.state.execution:
+            return None
+        held = [p for p in self.paper.open_positions() if p.venue != "paper"]
+        if held:
+            return f"Close your {len(held)} open trade(s) on {self.brokers[held[0].venue].label} first: their stops only work while that account is selected."
+        broker = self.brokers.get(account)
+        if broker and not broker.check()["connected"]:
+            return broker.last["message"]
+        with self.trade_lock:
+            self.close_paper("Trading account changed")
+            self.save_paper()
+            self.state.execution = account
+            self.paper.positions, self.paper.balance = {}, self.settings.starting_balance
+            if self.state.data_source in EXCHANGES:
+                self.load_paper()
+            else:
+                self.switch_source("binance")  # loads the account too
+        self.db.kv_set("execution", account)
+        self.guardian_state.day_start_equity = self.equity()
+        self.log_order(account, "connected", f"Now trading on {broker.label if broker else 'the built-in paper account'}.")
+        return None
+
+    def record_trade(self, trade: dict) -> None:
+        """Journal a closed trade, marking synthetic ones so they never count in a real-price account."""
+        self.db.record_trade({**trade, "venue": "demo"} if self.state.data_source == "demo" else trade)
+
+    def close_position(self, pos: Position, price: float, reason: str, ts: float) -> bool:
+        """Close a trade and journal it. A broker trade is sold there first and booked at the broker's price (blocking).
+
+        False if it was already closed. Raises BrokerError, and keeps the trade open, when the broker did not sell.
+        """
+        with self.trade_lock:
+            if pos.id not in self.paper.positions:
+                return False
+            order_id = ""
+            if pos.venue != "paper":
+                broker = self.brokers[pos.venue]
+                pos.exit_reason = reason
+                try:
+                    fill = broker.sell(pos.instrument, pos.volume, f"qp-s-{pos.id}-{pos.exits}")
+                    if fill and fill.qty < pos.volume * 0.98:  # Alpaca takes its fee in coins, so slightly less is normal
+                        self.paper.close_part(pos, fill.price, fill.qty)
+                        pos.exits += 1
+                        raise BrokerError(f"{broker.label} sold only {fill.qty:g} {pos.instrument}; the rest will be tried again.")
+                except BrokerError as exc:
+                    self.log_order(pos.venue, "failed", str(exc), pos.instrument, "SELL", pos.volume, None)
+                    self.save_paper()
+                    raise
+                if fill:
+                    price, order_id = fill.price, fill.order_id
+                else:
+                    reason = "No longer held at the broker"
+            self.paper._close(pos, price, reason, ts)
+            self.record_trade(pos.model_dump())
+            self.save_paper()
+        self.log_order(pos.venue, "filled" if pos.venue == "paper" or order_id else "note", f"{reason} · result ${pos.realized_pnl:,.2f}",
+                       pos.instrument, "SELL" if pos.direction == "LONG" else "BUY", pos.initial_volume, price, order_id)
+        return True
+
+    def save_paper(self) -> None:
+        """Keep the account in use across restarts: trend trades last for weeks."""
+        if self.state.data_source in EXCHANGES:
+            seen = {p.instrument: self.state.last_seen_bar.get(p.instrument) or self.paper_seen.get(p.instrument) or int(p.opened_at)
+                    for p in self.paper.open_positions()}
+            self.db.kv_set(f"account:{self.state.execution}", {"source": self.state.data_source, "balance": self.paper.balance, "seen": seen,
+                                     "positions": [p.model_dump() for p in self.paper.open_positions()]})
+
+    def load_paper(self) -> None:
+        """Continue with the saved paper account. Open trades return only on the exchange they were opened with."""
+        saved = self.db.kv_get(f"account:{self.state.execution}")
+        if self.db.kv_get(f"first_row:{self.state.execution}") is None:
+            self.db.kv_set(f"first_row:{self.state.execution}", self.db.last_trade_row())
+        if not saved:
+            return
+        self.paper.balance = float(saved["balance"])
+        if saved["source"] == self.state.data_source:
+            self.paper.positions = {p["id"]: Position(**p) for p in saved["positions"]}
+            self.paper_seen = {k: int(v) for k, v in saved["seen"].items()}
+        self.paper.equity_curve = [{"time": int(time.time()), "equity": self.paper.equity()}]
+
     def close_paper(self, reason: str) -> list[str]:
-        """Close every paper position at its last known price and journal it."""
+        """Close every open trade of the desk and journal it. Trades a broker did not sell stay open and are reported."""
         closed = []
-        for p in self.paper.close_all({p.instrument: self.last_price(p.instrument) for p in self.paper.open_positions()}, reason):
-            d = p.model_dump()
-            self.db.record_trade(d)
-            closed.append(d["id"])
+        for p in self.paper.open_positions():
+            try:
+                if self.close_position(p, self.last_price(p.instrument), reason, time.time()):
+                    closed.append(p.id)
+            except BrokerError as exc:
+                self.toast("error", f"{p.instrument} not closed", str(exc))
         return closed
 
     def switch_source(self, source: str) -> None:
@@ -101,7 +227,9 @@ class Services:
         if source == self.state.data_source:
             return
         closed = self.close_paper("Market data changed")
-        self.state.data_source = source
+        from_real, self.state.data_source = self.state.data_source in EXCHANGES, source
+        if source in EXCHANGES and not from_real:
+            self.load_paper()  # Demo and MT5 results do not count in the real-price account
         self.state.last_cycle.clear()
         self.state.last_seen_bar.clear()
         self.last_prices.clear()
@@ -130,10 +258,11 @@ class Services:
                 return float(acc["balance"])
         return round(self.paper.balance, 2)
 
-    def open_trade_count(self) -> int:
+    def open_trade_count(self, strategy: str = "sweep") -> int:
+        """Open trades of one strategy: each has its own limit."""
         if self.state.execution == "mt5":
             return len([p for p in self.state.mt5_sync.get("positions", []) if p.get("quantpilot")])
-        return len(self.paper.positions)
+        return len([p for p in self.paper.positions.values() if p.strategy == strategy])
 
     def last_price(self, instrument: str) -> float:
         if self.state.data_source == "demo":
@@ -163,15 +292,19 @@ class Services:
     def mode_label(self) -> str:
         if self.state.execution == "mt5":
             return "MT5 DEMO" if self.mt5.account_mode() == "DEMO" else "MT5 LIVE"
+        if self.broker():
+            return self.broker().label.upper()
         return "DEMO" if self.state.data_source == "demo" else "PAPER"
 
     def kpis(self) -> dict:
         eq = self.equity()
         start = self.guardian_state.day_start_equity or eq
-        trades = self.db.trades(500)
+        account = self.state.execution
+        # synthetic trades say nothing about a real-price account
+        trades = self.db.account_trades(account, self.db.kv_get(f"first_row:{account}", 0)) if self.state.data_source in EXCHANGES else self.db.trades(500)
         wins = [t for t in trades if (t["pnl"] or 0) > 0]
         dd = max(0.0, (start - eq) / start * 100) if start else 0.0
-        open_risk = self.paper.open_risk() if self.state.execution == "paper" else 0.0
+        open_risk = self.paper.open_risk() if self.state.execution != "mt5" else 0.0
         return {"equity": round(eq, 2), "balance": self.balance(), "today_pnl": round(eq - start, 2),
                 "today_pnl_pct": round((eq - start) / start * 100, 3) if start else 0.0,
                 "win_rate": round(len(wins) / len(trades) * 100, 1) if trades else 0.0, "trades": len(trades),
@@ -209,10 +342,15 @@ class Orchestrator:
                 svc.state.banner = svc.mt5.unavailable_reason()
             svc.mt5.health()
         saved = svc.db.kv_get("data_source")
-        if saved in EXCHANGES:  # stay on the exchange chosen last time
-            svc.state.data_source, svc.state.banner = saved, None
+        if saved != "demo" and svc.state.data_source != "mt5":  # synthetic prices only when chosen; otherwise real ones
+            svc.state.data_source, svc.state.banner = saved if saved in EXCHANGES else "binance", None
+            account = svc.db.kv_get("execution")
+            if account in svc.brokers:
+                svc.state.execution = account
+            svc.load_paper()
         self._reset_day(force=True)
         self._tasks = [asyncio.create_task(self._cycle_loop(), name="cycle"),
+                       asyncio.create_task(self._broker_loop(), name="brokers"),
                        asyncio.create_task(self._mt5_health_loop(), name="mt5-health"),
                        asyncio.create_task(self._mt5_sync_loop(), name="mt5-sync")]
         log.info("Orchestrator started (data=%s exec=%s analyst=%s)", svc.state.data_source, svc.state.execution, svc.analyst.mode)
@@ -282,13 +420,44 @@ class Orchestrator:
         for ev in events:
             pos = ev["position"]
             if ev["type"] in ("sl", "stop", "tp2"):
-                pos["venue"] = "paper"
-                svc.db.record_trade(pos)
+                svc.record_trade(pos)
+                if pos["venue"] == "paper" and ev.get("log", True):
+                    svc.log_order("paper", "filled", f"{pos['close_reason']} · result ${pos['realized_pnl']:,.2f}", pos["instrument"],
+                                  "SELL" if pos["direction"] == "LONG" else "BUY", pos["initial_volume"], pos["exit_price"])
             svc.hub.emit("position_event", {"instrument": instrument, **ev})
             title = {"tp1": "TP1 hit · 50% closed", "tp2": "TP2 hit · trade closed", "be": "Stop moved to break-even",
                      "sl": "Stop loss hit", "stop": ev.get("reason", "Stopped")}[ev["type"]]
             level = "success" if ev["type"] in ("tp1", "tp2") else ("info" if ev["type"] in ("be", "stop") else "error")
             svc.toast(level, title, f"{pos['instrument']} {pos['direction']} · realized ${pos['realized_pnl']:,.2f}")
+
+    def _manage_trend(self, instrument: str, bar: dict) -> None:
+        """Once per closed day, move a trend trade's stop up or sell when the trend is over (blocking)."""
+        svc = self.svc
+        closed_day = (bar["time"] + BAR) // DAY * DAY - DAY
+        for pos in svc.paper.open_positions(instrument):
+            if pos.strategy != "trend" or pos.managed_day >= closed_day:
+                continue
+            days = svc.exchanges[svc.state.data_source].daily(instrument)
+            i = next((k for k, d in enumerate(days) if d["time"] == closed_day), None)
+            if i is None:
+                continue  # not published yet: the next 5M candle tries again
+            stop = next_stop(pos, days, i, atr_series(days)[i], svc.params_for(instrument))
+            pos.managed_day = closed_day
+            if stop is not None:
+                pos.stop_loss = stop
+                continue
+            pos.exit_reason = "Trend ended"
+            if pos.venue == "paper":
+                self._exit(pos, bar)
+
+    def _exit(self, pos: Position, bar: dict) -> None:
+        """Close a trade the desk wants out of. If the broker does not sell, the next 5M candle tries again (blocking)."""
+        reason = pos.exit_reason or "Closed"
+        try:
+            if self.svc.close_position(pos, bar["close"], reason, float(bar["time"])):
+                self._handle_paper_events(pos.instrument, [{"type": "sl" if reason == "Stop loss" else "stop", "position": pos.model_dump(), "reason": reason, "log": False}])
+        except BrokerError as exc:
+            self.svc.toast("error", f"{pos.instrument} not sold yet", f"{exc} Trying again at the next 5-minute close.")
 
     def broadcast_market(self, candles: dict[str, dict]) -> None:
         svc = self.svc
@@ -308,7 +477,6 @@ class Orchestrator:
                 if svc.state.paused:
                     await asyncio.sleep(0.5)
                     continue
-                scenario = time.time() < svc.state.scenario_until
                 if svc.state.data_source == "demo":
                     new = svc.feed.advance()
                     self._reset_day()
@@ -320,7 +488,7 @@ class Orchestrator:
                             break
                         await asyncio.to_thread(self.run_pipeline, inst, 0.35)
                     svc.state.cycles += 1
-                    await asyncio.sleep(0.9 if scenario else svc.settings.demo_cycle_seconds)
+                    await asyncio.sleep(svc.settings.demo_cycle_seconds)
                 elif svc.state.data_source in EXCHANGES:
                     await self._exchange_cycle(svc.state.data_source)
                     await asyncio.sleep(2.0)
@@ -337,10 +505,13 @@ class Orchestrator:
     async def _mt5_cycle(self) -> None:
         svc = self.svc
         if not svc.mt5.connected:
-            svc.switch_source("demo")
             svc.state.execution = "paper"
-            svc.state.banner = "MT5 disconnected: switched to Demo mode automatically."
-            svc.toast("error", "MT5 disconnected", "Switched to Demo/Paper mode. Re-open MetaTrader 5 to reconnect.")
+            svc.switch_source("binance")
+            svc.state.banner = "MT5 disconnected: now on the built-in paper account with Binance prices."
+            svc.hub.emit("mode", {"mode": svc.mode_label(), "data_source": "binance", "execution": "paper", "instruments": list(svc.instruments()),
+                                  "accounts": svc.accounts(), "strategies": {i: svc.strategy_for(i) for i in svc.instruments()}})
+            svc.hub.emit("banner", {"text": svc.state.banner})
+            svc.toast("error", "MT5 disconnected", "Switched to built-in paper trading. Re-open MetaTrader 5 to reconnect.")
             return
         new: dict[str, dict] = {}
         for inst in INSTRUMENTS:
@@ -383,14 +554,34 @@ class Orchestrator:
                 continue
             seen = svc.state.last_seen_bar.get(inst)
             fresh = [b for b in bars if b["time"] > seen] if seen else bars[-1:]
+            resume = svc.paper_seen.get(inst)
+            if resume and fresh and svc.paper.open_positions(inst):  # restarted with this trade open: apply every candle since
+                try:
+                    older = await asyncio.to_thread(feed.between, inst, resume + BAR, bars[0]["time"]) if bars[0]["time"] > resume + BAR else []
+                except ExchangeError as exc:
+                    errors.append(str(exc))
+                    continue
+                if svc.state.data_source != source:
+                    continue
+                fresh = older + [b for b in bars if b["time"] > resume] or fresh
             if not fresh:
                 continue
             svc.state.last_seen_bar[inst] = fresh[-1]["time"]
+            svc.paper_seen.pop(inst, None)
             for bar in fresh:  # after an outage, stops and targets still see every candle
                 self._handle_paper_events(inst, svc.paper.on_candle(inst, bar))
+                if svc.paper.open_positions(inst):
+                    try:
+                        await asyncio.to_thread(self._manage_trend, inst, bar)
+                    except ExchangeError as exc:
+                        log.warning("daily candles for %s: %s", inst, exc)  # the next 5M candle tries again
+            for pos in svc.paper.open_positions(inst):
+                if pos.venue != "paper" and pos.exit_reason:
+                    await asyncio.to_thread(self._exit, pos, fresh[-1])
             self.broadcast_market({inst: fresh[-1]})
             stale = time.time() - (fresh[-1]["time"] + BAR) > 60
             await asyncio.to_thread(self.run_pipeline, inst, 0.0, stale)
+            svc.save_paper()
             svc.state.cycles += 1
         if svc.state.data_source != source:
             return
@@ -406,6 +597,24 @@ class Orchestrator:
         self._exchange_down = source if errors else None
         if errors:
             await asyncio.sleep(8)
+
+    async def _broker_loop(self) -> None:
+        """Keep the connection status of every broker account current."""
+        svc, was = self.svc, None
+        while True:
+            try:
+                await asyncio.gather(*(asyncio.to_thread(b.check) for b in svc.brokers.values() if b.configured))
+                now = {b.id: b.last["connected"] for b in svc.brokers.values() if b.configured}
+                for id_, ok in now.items():
+                    if was is None or was.get(id_) != ok:
+                        svc.log_order(id_, "connected" if ok else "disconnected", svc.brokers[id_].last["message"])
+                was = now
+                svc.hub.emit("accounts", svc.accounts())
+            except asyncio.CancelledError:
+                raise
+            except Exception:  # noqa: BLE001
+                log.exception("broker loop error")
+            await asyncio.sleep(30)
 
     async def _mt5_health_loop(self) -> None:
         svc = self.svc
@@ -447,30 +656,6 @@ class Orchestrator:
             await asyncio.sleep(2)
 
     # ---------------------------------------------------------------- actions
-    def run_demo_scenario(self, instrument: Optional[str] = None) -> dict:
-        """Plant a textbook sweep in the demo feed and speed up the replay so it plays out in ~30s."""
-        svc = self.svc
-        if svc.state.data_source != "demo":
-            return {"ok": False, "message": "Demo scenarios run in Demo mode only."}
-        if instrument is None:
-            sess = session_for(svc.clock())
-            instrument = "XAUUSD" if sess in svc.rules.allowed_sessions_xau else "BTCUSD"
-        market = svc.feed.markets[instrument]
-        if market.plan is not None:
-            return {"ok": False, "message": "A sweep is already playing out. Watch the chart!"}
-        from .indicators import to_frame
-
-        df = to_frame(market.candles[-900:])
-        levels = map_liquidity(df, instrument, svc.params_for(instrument))
-        plan = market.force_scenario([(lv.side, lv.price) for lv in levels])
-        if not plan:
-            return {"ok": False, "message": "No suitable liquidity level near price right now; try again shortly."}
-        # make sure the planted level is not on cooldown from earlier demo signals
-        svc.guardian_state.recent_signals = {k: v for k, v in svc.guardian_state.recent_signals.items() if not k.startswith(instrument)}
-        svc.state.scenario_until = time.time() + 40
-        svc.toast("info", "Demo scenario armed", f"{instrument}: price will hunt the {plan['side']} at {plan['level']:.2f}.")
-        return {"ok": True, "instrument": instrument, **plan}
-
     def engage_kill_switch(self, engaged: bool, close_all: bool) -> dict:
         svc = self.svc
         svc.guardian_state.kill_switch = engaged

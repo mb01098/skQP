@@ -17,6 +17,44 @@ from .strategy import StrategyParams, detect_at, map_liquidity
 log = logging.getLogger("quantpilot.backtest")
 
 
+def summarize(engine: PaperEngine, curve: list[dict], starting_balance: float) -> dict:
+    """Statistics, equity curve, monthly returns and trade list of a finished test."""
+    trades = engine.closed
+    pnls = [t.realized_pnl for t in trades]
+    gross_win = sum(p for p in pnls if p > 0)
+    gross_loss = -sum(p for p in pnls if p < 0)
+    peak, max_dd = starting_balance, 0.0
+    for pt in curve:
+        peak = max(peak, pt["equity"])
+        max_dd = max(max_dd, (peak - pt["equity"]) / peak * 100 if peak else 0)
+
+    monthly: dict[str, float] = defaultdict(float)
+    for t in trades:
+        key = datetime.fromtimestamp(t.closed_at or t.opened_at, tz=timezone.utc).strftime("%Y-%m")
+        monthly[key] += t.realized_pnl
+    month_rows, eq = [], starting_balance
+    for k in sorted(monthly):
+        month_rows.append({"month": k, "pnl": round(monthly[k], 2), "pct": round(monthly[k] / eq * 100, 2)})
+        eq += monthly[k]
+
+    final = engine.equity()
+    return {
+        "stats": {
+            "trades": len(trades), "win_rate": round(len([p for p in pnls if p > 0]) / len(pnls) * 100, 1) if pnls else 0.0,
+            "profit_factor": round(gross_win / gross_loss, 2) if gross_loss else (round(gross_win, 2) if gross_win else 0.0),
+            "max_drawdown_pct": round(max_dd, 2), "net_pnl": round(final - starting_balance, 2),
+            "return_pct": round((final - starting_balance) / starting_balance * 100, 2),
+            "avg_win": round(gross_win / max(1, len([p for p in pnls if p > 0])), 2),
+            "avg_loss": round(-gross_loss / max(1, len([p for p in pnls if p < 0])), 2),
+            "expectancy": round(sum(pnls) / len(pnls), 2) if pnls else 0.0,
+            "final_equity": round(final, 2), "starting_balance": starting_balance,
+        },
+        "equity_curve": curve, "monthly": month_rows,
+        "trades": [{"time": int(t.opened_at), "closed": int(t.closed_at or 0), "direction": t.direction,
+                    "entry": t.entry_price, "exit": t.exit_price, "pnl": t.realized_pnl, "reason": t.close_reason} for t in trades],
+    }
+
+
 def run_backtest(
     instrument: str,
     days: int,
@@ -95,40 +133,10 @@ def run_backtest(
     engine.close_all({instrument: rows[-1]["close"]}, "End of test")
     curve.append({"time": int(rows[-1]["time"]), "equity": engine.equity()})
 
-    trades = engine.closed
-    pnls = [t.realized_pnl for t in trades]
-    gross_win = sum(p for p in pnls if p > 0)
-    gross_loss = -sum(p for p in pnls if p < 0)
-    peak, max_dd = starting_balance, 0.0
-    for pt in curve:
-        peak = max(peak, pt["equity"])
-        max_dd = max(max_dd, (peak - pt["equity"]) / peak * 100 if peak else 0)
-
-    monthly: dict[str, float] = defaultdict(float)
-    for t in trades:
-        key = datetime.fromtimestamp(t.closed_at or t.opened_at, tz=timezone.utc).strftime("%Y-%m")
-        monthly[key] += t.realized_pnl
-    month_rows, eq = [], starting_balance
-    for k in sorted(monthly):
-        month_rows.append({"month": k, "pnl": round(monthly[k], 2), "pct": round(monthly[k] / eq * 100, 2)})
-        eq += monthly[k]
-
-    final = engine.equity()
     return {
-        "instrument": instrument, "days": days, "candles": n, "spread_charged": bool(spreads), "fee_pct": fee_pct, "elapsed_s": round(time.time() - t0, 2),
-        "stats": {
-            "trades": len(trades), "win_rate": round(len([p for p in pnls if p > 0]) / len(pnls) * 100, 1) if pnls else 0.0,
-            "profit_factor": round(gross_win / gross_loss, 2) if gross_loss else (round(gross_win, 2) if gross_win else 0.0),
-            "max_drawdown_pct": round(max_dd, 2), "net_pnl": round(final - starting_balance, 2),
-            "return_pct": round((final - starting_balance) / starting_balance * 100, 2),
-            "avg_win": round(gross_win / max(1, len([p for p in pnls if p > 0])), 2),
-            "avg_loss": round(-gross_loss / max(1, len([p for p in pnls if p < 0])), 2),
-            "expectancy": round(sum(pnls) / len(pnls), 2) if pnls else 0.0,
-            "final_equity": round(final, 2), "starting_balance": starting_balance,
-        },
+        "instrument": instrument, "strategy": "sweep", "days": days, "candles": n, "spread_charged": bool(spreads), "fee_pct": fee_pct, "elapsed_s": round(time.time() - t0, 2),
+        **summarize(engine, curve, starting_balance),
         "decisions": decisions, "veto_reasons": dict(veto_reasons),
-        "equity_curve": curve, "markers": markers, "monthly": month_rows,
-        "trades": [{"time": int(t.opened_at), "closed": int(t.closed_at or 0), "direction": t.direction,
-                    "entry": t.entry_price, "exit": t.exit_price, "pnl": t.realized_pnl, "reason": t.close_reason} for t in trades],
+        "markers": markers,
         "disclaimer": "Backtests on synthetic or historical data do not guarantee future results.",
     }

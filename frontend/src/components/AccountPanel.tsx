@@ -42,7 +42,8 @@ function Shield({ state }: { state: "ok" | "veto" | "breach" | "killed" }) {
 
 export function AccountPanel() {
   const t = useT();
-  const { kpis, equity, agents, beginner, execution, mt5 } = useStore();
+  const { kpis, equity, agents, beginner, execution, mt5, accounts } = useStore();
+  const where = accounts.find((a) => a.selected)?.label ?? "paper";
   const [vetoFlash, setVetoFlash] = useState(false);
   const vetoAt = agents.Guardian.vetoAt;
   useEffect(() => {
@@ -84,7 +85,7 @@ export function AccountPanel() {
           {[
             { k: "Win rate", v: `${kpis.win_rate.toFixed(1)}%`, sub: `${kpis.trades} trades` },
             { k: "Open risk", v: usd(kpis.open_risk, 0), sub: `${kpis.open_risk_pct.toFixed(2)}%` },
-            { k: "Balance", v: usd(kpis.balance, 0), sub: execution === "mt5" ? "MT5" : "paper" },
+            { k: "Balance", v: usd(kpis.balance, 0), sub: execution === "mt5" ? "MT5" : where },
           ].map((x) => (
             <div key={x.k} className="rounded-xl border border-white/[0.06] bg-black/20 px-2.5 py-2">
               <div className="text-[10px] uppercase tracking-wider text-slate-500">{t(x.k)}</div>

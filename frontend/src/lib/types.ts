@@ -2,7 +2,17 @@ export type AgentName = "Scout" | "Cartographer" | "Hunter" | "Analyst" | "Guard
 export type AgentStatus = "ok" | "skip" | "veto" | "error";
 export type Instrument = string; // e.g. XAUUSD, BTCUSD; the backend lists what the current market data offers
 export interface Exchange { id: string; label: string; instruments: Instrument[]; fee_pct: number }
-export type ViewId = "constellation" | "chart" | "signals" | "backtest" | "journal" | "settings" | "strategy";
+export type ViewId = "constellation" | "chart" | "signals" | "backtest" | "journal" | "settings" | "strategy" | "broker";
+export type StrategyId = "trend" | "sweep";
+
+/** An account the desk can trade on. */
+export interface Account {
+  id: string; label: string; selected: boolean; configured: boolean; connected: boolean; message: string; coins: Instrument[]; note: string; signup: string; env: string[];
+  account: { number: string; cash: number | null; equity: number | null; currency: string } | null;
+}
+export interface TraderLogRow {
+  id: number; ts: number; account: string; kind: string; instrument: string; side: string; qty: number | null; price: number | null; order_id: string; message: string;
+}
 
 export interface AgentResult {
   agent: AgentName;
@@ -21,6 +31,7 @@ export interface Candle { time: number; open: number; high: number; low: number;
 export interface Level { name: string; price: number; side: "high" | "low"; strength: number }
 
 export interface Setup {
+  strategy: StrategyId;
   signal_id: string;
   instrument: Instrument;
   direction: "LONG" | "SHORT";
@@ -42,7 +53,7 @@ export interface Setup {
 
 export interface Decision {
   instrument: string;
-  bias: "BULLISH_SWEEP_LONG" | "BEARISH_SWEEP_SHORT" | "NO_TRADE";
+  bias: "BULLISH_SWEEP_LONG" | "BEARISH_SWEEP_SHORT" | "TREND_LONG" | "NO_TRADE";
   confidence_score: number;
   htf_level_targeted: string;
   sweep_details: { extension_depth: string; displacement_quality: string };
@@ -72,9 +83,10 @@ export interface Kpis {
 }
 
 export interface PaperPosition {
+  strategy: StrategyId; exit_reason: string | null;
   id: string; signal_id: string; instrument: Instrument; direction: "LONG" | "SHORT"; volume: number; initial_volume: number;
   entry_price: number; stop_loss: number; initial_stop: number; take_profit_1: number; take_profit_2: number; opened_at: number;
-  unrealized_pnl: number; realized_pnl: number; tp1_hit: boolean; breakeven: boolean; venue: "paper" | "mt5"; ticket?: number | null;
+  unrealized_pnl: number; realized_pnl: number; tp1_hit: boolean; breakeven: boolean; venue: string; ticket?: number | null;
 }
 
 export interface Mt5Position {
@@ -105,7 +117,7 @@ export interface Mt5LogRow {
 export interface SessionInfo { session: string; utc: string; ist: string; day_progress: number }
 
 export interface Rules {
-  risk_per_trade_pct: number; max_risk_per_trade_pct: number; daily_drawdown_kill_pct: number; max_open_trades: number;
+  risk_per_trade_pct: number; max_risk_per_trade_pct: number; daily_drawdown_kill_pct: number; max_open_trades: number; trend_max_open: number;
   min_rr: number; min_confidence: number; spread_limit_xau_points: number; spread_limit_btc_points: number; spread_limit_crypto_pct: number;
   max_cost_r: number; session_filter: boolean; allowed_sessions_xau: string[]; cooldown_minutes: number; news_filter: boolean; news_hours_utc: number[];
 }
@@ -114,14 +126,15 @@ export interface Params {
   xau_min_depth_pips: number; xau_max_depth_pips: number; btc_min_depth_pct: number; btc_max_depth_pct: number;
   displacement_mult: number; confirm_candles: number; xau_sl_buffer_pips: number; btc_sl_buffer_pct: number;
   tp1_rr: number; tp2_min_rr: number; body_lookback: number; volume_spike_mult: number; eq_tolerance_pips: number; eq_tolerance_pct: number; xau_ref_range: number;
+  trend_days: number; trend_atr_mult: number;
 }
 
 /** One symbol's own settings; anything missing follows the shared ones. */
-export interface SymbolSettings { enabled: boolean; rules: Partial<Record<keyof Rules, number>>; params: Partial<Record<keyof Params, number>> }
+export interface SymbolSettings { enabled: boolean; strategy?: StrategyId; rules: Partial<Record<keyof Rules, number>>; params: Partial<Record<keyof Params, number>> }
 
 /** A symbol's latest backtest on real prices, with the settings it used. */
 export interface SymbolTest {
-  source: string; days: number; at: number; return_pct: number; trades: number; profit_factor: number; max_drawdown_pct: number; rules: Rules; params: Params;
+  source: string; strategy?: StrategyId; days: number; at: number; return_pct: number; trades: number; profit_factor: number; max_drawdown_pct: number; rules: Rules; params: Params;
 }
 
 export interface Toast { id: number; level: "success" | "info" | "warning" | "error"; title: string; message: string }
@@ -131,6 +144,7 @@ export interface JournalRow {
 }
 
 export interface BacktestResult {
+  strategy: StrategyId;
   instrument: Instrument; days: number; candles: number; elapsed_s: number; source: string; spread_charged: boolean; fee_pct: number;
   stats: { trades: number; win_rate: number; profit_factor: number; max_drawdown_pct: number; net_pnl: number; return_pct: number;
     avg_win: number; avg_loss: number; expectancy: number; final_equity: number; starting_balance: number };

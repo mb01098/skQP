@@ -40,11 +40,11 @@ class PaperEngine:
 
     # ------------------------------------------------------------ orders
     def open(self, *, signal_id: str, instrument: str, direction: str, volume: float, price: float,
-             sl: float, tp1: float, tp2: float, ts: Optional[float] = None, fee_pct: float = 0.0) -> Position:
+             sl: float, tp1: float, tp2: float, ts: Optional[float] = None, fee_pct: float = 0.0, strategy: str = "sweep", venue: str = "paper") -> Position:
         pos = Position(
             id=uuid.uuid4().hex[:10], signal_id=signal_id, instrument=instrument, direction=direction,  # type: ignore[arg-type]
             volume=volume, initial_volume=volume, entry_price=price, stop_loss=sl, initial_stop=sl,
-            take_profit_1=tp1, take_profit_2=tp2, opened_at=ts or time.time(), fee_pct=fee_pct,
+            take_profit_1=tp1, take_profit_2=tp2, opened_at=ts or time.time(), fee_pct=fee_pct, strategy=strategy, venue=venue,  # type: ignore[arg-type]
         )
         fee = self._fee(pos, price, volume)
         self.balance -= fee
@@ -70,6 +70,13 @@ class PaperEngine:
         self.positions.pop(pos.id, None)
         self.closed.append(pos)
 
+    def close_part(self, pos: Position, price: float, volume: float) -> None:
+        """Book a sell that filled only part of the position."""
+        pnl = self._pnl(pos, price, volume) - self._fee(pos, price, volume)
+        self.balance += pnl
+        pos.realized_pnl = round(pos.realized_pnl + pnl, 2)
+        pos.volume = round(pos.volume - volume, 8)
+
     def close_all(self, prices: dict[str, float], reason: str = "Kill switch") -> list[Position]:
         out = []
         for pos in list(self.positions.values()):
@@ -84,6 +91,16 @@ class PaperEngine:
         hi, lo, close, ts = candle["high"], candle["low"], candle["close"], float(candle["time"])
         for pos in list(self.positions.values()):
             if pos.instrument != instrument:
+                continue
+            if pos.strategy == "trend":  # no targets: only the trailing stop, filled at the open when the price gaps past it
+                reason = "Trailing stop" if pos.stop_loss > pos.initial_stop else "Stop loss"
+                if lo <= pos.stop_loss and pos.venue != "paper":
+                    pos.exit_reason = pos.exit_reason or reason  # the broker's fill decides the price
+                elif lo <= pos.stop_loss:
+                    self._close(pos, min(candle["open"], pos.stop_loss), reason, ts)
+                    events.append({"type": "sl" if reason == "Stop loss" else "stop", "position": pos.model_dump(), "reason": reason})
+                    continue
+                pos.unrealized_pnl = round(self._pnl(pos, close, pos.volume), 2)
                 continue
             spec = SPECS[instrument]
             long_ = pos.direction == "LONG"

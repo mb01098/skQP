@@ -13,13 +13,16 @@ const isPaper = (p: PaperPosition | Mt5Position): p is PaperPosition => "entry_p
 function Positions() {
   const t = useT();
   const positions = useStore((s) => s.positions);
-  const execution = useStore((s) => s.execution);
+  const account = useStore((s) => s.accounts.find((a) => a.selected)?.label ?? "Paper");
   const close = async (p: PaperPosition | Mt5Position) => {
-    if (isPaper(p)) await post(`/api/paper/close/${p.id}`);
+    if (isPaper(p)) {
+      const r = await post<{ ok: boolean; message?: string }>(`/api/paper/close/${p.id}`);
+      if (!r.ok) useStore.getState().pushToast({ level: "warning", title: `${p.instrument} ${t("not closed")}`, message: r.message ?? "" });
+    }
     else await post(`/api/mt5/close/${p.ticket}`);
   };
   return (
-    <Glass className="p-4" title={`${t("Open positions")} · ${execution === "mt5" ? "MT5" : t("Paper")}`} right={<span className="num text-xs text-slate-400">{positions.length}</span>}>
+    <Glass className="p-4" title={`${t("Open positions")} · ${t(account)}`} right={<span className="num text-xs text-slate-400">{positions.length}</span>}>
       {!positions.length && <p className="py-6 text-center text-sm text-slate-500">{t("Flat. Approved signals will animate in here.")}</p>}
       <div className="mt-2 space-y-2">
         <AnimatePresence initial={false}>
@@ -35,12 +38,12 @@ function Positions() {
                 <span className={`chip ${dir === "LONG" ? "border-profit/50 text-emerald-300" : "border-loss/50 text-rose-300"}`}>{t(dir)}</span>
                 <div className="min-w-0 flex-1">
                   <div className="font-display text-sm font-semibold text-white">
-                    {paper ? p.instrument : p.symbol} <span className="num text-xs text-slate-400">{p.volume} {t("lots")} {paper ? "" : `· #${p.ticket}`}</span>
+                    {paper ? p.instrument : p.symbol} <span className="num text-xs text-slate-400">{p.volume} {paper && p.strategy === "trend" ? "" : t("lots")} {paper ? "" : `· #${p.ticket}`}</span>
                     {paper && p.tp1_hit && <span className="chip ml-2 border-profit/40 text-[9px] text-emerald-300">TP1 ✓</span>}
                     {paper && p.breakeven && <span className="chip ml-1 border-cyan-neon/40 text-[9px] text-cyan-200">BE</span>}
                   </div>
                   <div className="num mt-0.5 text-[11px] text-slate-400">
-                    @ {px(paper ? p.entry_price : p.price_open)} · SL {px(paper ? p.stop_loss : p.sl)} · TP {paper ? `${px(p.take_profit_1)} / ${px(p.take_profit_2)}` : px(p.tp)}
+                    @ {px(paper ? p.entry_price : p.price_open)} · SL {px(paper ? p.stop_loss : p.sl)} · {paper && p.strategy === "trend" ? t(p.exit_reason ? "selling…" : "stop follows the price") : "TP "}{paper ? p.strategy === "trend" ? "" : `${px(p.take_profit_1)} / ${px(p.take_profit_2)}` : px(p.tp)}
                   </div>
                 </div>
                 <div className={`num text-sm font-semibold ${pnl >= 0 ? "text-profit" : "text-loss"}`}>{pnl >= 0 ? "+" : ""}{usd(pnl)}</div>
@@ -60,12 +63,12 @@ function SignalFeed() {
   const cycles = useStore((s) => s.lastCycle);
   useEffect(() => {
     api<{ decisions: JournalRow[] }>("/api/journal?limit=25").then((d) => setRows(d.decisions)).catch(() => undefined);
-  }, [cycles.XAUUSD?.cycle_id, cycles.BTCUSD?.cycle_id]);
+  }, [Object.values(cycles).map((c) => (c?.setup ? c.cycle_id : "")).join()]);
   const tone: Record<string, string> = { taken: "border-profit/50 text-emerald-300", vetoed: "border-loss/50 text-rose-300", skipped: "border-warn/50 text-amber-200", error: "border-loss/50 text-rose-300" };
   return (
     <Glass className="flex h-full min-h-0 flex-col p-4" title={t("Signal feed")}>
       <div className="mt-2 min-h-0 flex-1 space-y-1.5 overflow-y-auto pr-1">
-        {!rows.length && <p className="py-6 text-center text-sm text-slate-500">{t("No signals yet. Sweeps appear here the moment the Hunter finds one.")}</p>}
+        {!rows.length && <p className="py-6 text-center text-sm text-slate-500">{t("No signals yet. They appear here the moment the Hunter finds one.")}</p>}
         <AnimatePresence initial={false}>
           {rows.map((r) => (
             <motion.div key={r.id} layout initial={{ opacity: 0, x: -20 }} animate={{ opacity: 1, x: 0 }}

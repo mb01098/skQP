@@ -1,12 +1,14 @@
-import { motion } from "framer-motion";
+import { useEffect, useRef, useState } from "react";
 import { Wordmark } from "./Logo";
 import { useStore } from "../store/useStore";
-import { post } from "../lib/api";
+import { chooseAccount } from "../lib/live";
 import { useT } from "../lib/i18n";
 
 const MODE_STYLE: Record<string, string> = {
   DEMO: "border-cyan-neon/50 text-cyan-200 bg-cyan-500/10",
   PAPER: "border-violet-neon/50 text-violet-200 bg-violet-500/10",
+  "BINANCE TESTNET": "border-warn/50 text-amber-200 bg-warn/10",
+  "ALPACA PAPER": "border-warn/50 text-amber-200 bg-warn/10",
   "MT5 DEMO": "border-profit/60 text-emerald-200 bg-emerald-500/10",
   "MT5 LIVE": "border-loss text-white bg-loss/70 shadow-loss",
 };
@@ -47,15 +49,53 @@ export function SessionBadge() {
   );
 }
 
+/** Which account the desk trades on: the built-in paper account or a broker's. */
+function AccountPicker() {
+  const t = useT();
+  const { accounts, setView, view } = useStore();
+  const [open, setOpen] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    window.addEventListener("mousedown", away);
+    window.addEventListener("keydown", esc);
+    return () => { window.removeEventListener("mousedown", away); window.removeEventListener("keydown", esc); };
+  }, [open]);
+  const now = accounts.find((a) => a.selected);
+  const pick = async (id: string) => {
+    setBusy(true);
+    try { await chooseAccount(id); setOpen(false); } catch { /* toast shown by api() */ } finally { setBusy(false); }
+  };
+  return (
+    <div ref={box} className="relative" data-tour="account">
+      <button aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)} data-cursor="Open" className="btn-primary flex items-center gap-1.5 whitespace-nowrap px-3 py-1.5 text-xs">
+        <span className={`h-2 w-2 rounded-full ${now?.connected ? "bg-emerald-300" : "bg-rose-400"}`} />{t(now?.label ?? "Trading account")} ▾
+      </button>
+      {open && (
+        <div role="menu" className="absolute right-0 top-10 z-50 w-72 rounded-xl border border-white/10 bg-space-800 p-1.5 shadow-xl">
+          <div className="label px-2 py-1">{t("Trade on")}</div>
+          {accounts.map((a) => (
+            <button key={a.id} role="menuitem" disabled={busy} onClick={() => (a.selected ? setOpen(false) : a.connected ? void pick(a.id) : (setView("broker"), setOpen(false)))}
+              className={`flex w-full items-center gap-2 rounded-lg px-2 py-2 text-left text-xs hover:bg-white/[0.06] ${a.selected ? "text-white" : "text-slate-300"}`}>
+              <span className={`h-2 w-2 flex-none rounded-full ${a.connected ? "bg-profit" : a.configured ? "bg-loss" : "bg-slate-500"}`} />
+              <span className="flex-1">{t(a.label)}</span>
+              <span className="text-[10.5px] text-slate-400">{a.selected ? `✓ ${t("in use")}` : t(a.connected ? "Connected" : a.configured ? "Not connected" : "Set up")}</span>
+            </button>
+          ))}
+          <button role="menuitem" onClick={() => { setView("broker"); setOpen(false); }} aria-current={view === "broker"} className="mt-1 w-full border-t border-white/10 px-2 py-2 text-left text-xs text-cyan-200">{t("Broker connections and trader log")} →</button>
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function TopBar() {
-  const { beginner, sound, toggle, set, wsConnected, dataSource, view, setView } = useStore();
+  const { beginner, sound, toggle, set, wsConnected, view, setView } = useStore();
   const { language, setLanguage } = useStore();
   const t = useT();
-  const runScenario = async () => {
-    const r = await post<{ ok: boolean; message?: string; instrument?: string }>("/api/demo/scenario", {});
-    if (!r.ok) useStore.getState().pushToast({ level: "warning", title: "Scenario", message: r.message ?? "Unavailable" });
-    else useStore.getState().set({ instrument: (r.instrument as never) ?? "XAUUSD" });
-  };
   return (
     <header className="relative z-40 flex h-14 items-center gap-3 border-b border-white/[0.06] bg-space-900/70 px-4 backdrop-blur-xl">
       <Wordmark compact />
@@ -65,17 +105,10 @@ export function TopBar() {
       </div>
       <div className="mx-auto hidden lg:block"><SessionBadge /></div>
       <div className="ml-auto flex items-center gap-2">
-        <motion.button
-          data-tour="scenario"
-          data-cursor="Play"
-          whileHover={{ scale: 1.04 }}
-          whileTap={{ scale: 0.95 }}
-          disabled={dataSource !== "demo"}
-          onClick={runScenario}
-          className="btn-primary px-3 py-1.5 text-xs"
-        >
-          ▶ {t("Run Demo Scenario")}
-        </motion.button>
+        <AccountPicker />
+        <button onClick={() => setView("broker")} data-cursor="Open" aria-pressed={view === "broker"} className={`btn-ghost px-2.5 py-1.5 text-xs ${view === "broker" ? "text-cyan-200 shadow-glow" : ""}`}>
+          {t("Broker")}
+        </button>
         <button onClick={() => setView("strategy")} data-cursor="Open" aria-pressed={view === "strategy"} className={`btn-ghost px-2.5 py-1.5 text-xs ${view === "strategy" ? "text-cyan-200 shadow-glow" : ""}`}>
           {t("Strategy")}
         </button>

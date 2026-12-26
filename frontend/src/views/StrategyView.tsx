@@ -25,6 +25,12 @@ const COIN: Field[] = [
   { kind: "params", k: "btc_max_depth_pct", label: "Max sweep depth (%)", step: 0.05 },
   { kind: "params", k: "btc_sl_buffer_pct", label: "SL buffer (%)", step: 0.05 },
 ];
+const TREND: Field[] = [
+  { kind: "params", k: "trend_days", label: "Breakout days", step: 1 },
+  { kind: "params", k: "trend_atr_mult", label: "Stop distance (× average daily range)", step: 0.5 },
+  { kind: "rules", k: "risk_per_trade_pct", label: "Risk per trade %", step: 0.1 },
+  { kind: "rules", k: "max_cost_r", label: "Max trading cost (share of risk)", step: 0.05 },
+];
 const EMPTY: SymbolSettings = { enabled: true, rules: {}, params: {} };
 const MIN_TRADES = 30; // fewer than this says little either way
 const TEST_DAYS = 60;
@@ -63,7 +69,9 @@ function Editor({ instrument, onClose }: { instrument: Instrument; onClose: () =
   const shared = { rules: rules!, params: params! };
   const [draft, setDraft] = useState<SymbolSettings>(own);
   const [errors, setErrors] = useState<string[]>([]);
-  const fields = [...COMMON, ...(instrument === "XAUUSD" ? GOLD : COIN)];
+  const usual = useStore((s) => s.exchanges.some((x) => x.id === s.dataSource)) ? "trend" : "sweep"; // coins can use either
+  const strategy = usual === "trend" ? draft.strategy ?? "trend" : "sweep";
+  const fields = strategy === "trend" ? TREND : [...COMMON, ...(instrument === "XAUUSD" ? GOLD : COIN)];
   const value = (f: Field) => (f.kind === "rules" ? draft.rules[f.k] ?? shared.rules[f.k] : draft.params[f.k] ?? shared.params[f.k]) as number;
   const change = (f: Field, v: number) => {
     const group: Record<string, number> = { ...draft[f.kind] };
@@ -78,6 +86,14 @@ function Editor({ instrument, onClose }: { instrument: Instrument; onClose: () =
   };
   return (
     <div className="mt-2 rounded-xl border border-violet-neon/25 bg-black/30 p-3" data-testid={`editor-${instrument}`}>
+      {usual === "trend" && (
+        <label className="mb-3 block text-[11.5px] text-slate-400">{t("Strategy")}
+          <select className="input mt-1 py-1.5" value={strategy} onChange={(e) => setDraft({ ...draft, strategy: e.target.value === "sweep" ? "sweep" : undefined })}>
+            <option value="trend">{t("Daily trend (buy only)")}</option>
+            <option value="sweep">{t("5-minute sweep (lost money in tests)")}</option>
+          </select>
+        </label>
+      )}
       <div className="grid grid-cols-2 gap-3 lg:grid-cols-3">
         {fields.map((f) => {
           const isOwn = f.k in draft[f.kind];
@@ -106,18 +122,20 @@ function Row({ instrument, testing, busy, onTest }: { instrument: Instrument; te
   const [open, setOpen] = useState(false);
   const custom = Object.keys(own.rules).length + Object.keys(own.params).length;
   const gold = instrument === "XAUUSD";
-  const current = !!test && same(test.rules, rules) && same(test.params, params);
+  const trend = useStore((s) => s.strategies[instrument] === "trend");
+  const holding = useStore((s) => s.positions.some((p) => "entry_price" in p && p.instrument === instrument));
+  const current = !!test && (test.strategy ?? "sweep") === (trend ? "trend" : "sweep") && same(test.rules, rules) && same(test.params, params);
   return (
     <div className="border-t border-white/[0.06] py-2.5" data-testid={`row-${instrument}`}>
       <div className="grid grid-cols-[96px_minmax(0,1.5fr)_minmax(0,1fr)_auto] items-center gap-3 text-xs">
         <button role="switch" aria-checked={own.enabled} aria-label={`${instrument} ${t("trading")}`} onClick={() => void saveSymbol(instrument, { ...own, enabled: !own.enabled }).catch(() => undefined)} className="text-left">
           <div className="font-display text-sm font-semibold text-white">{instrument}</div>
-          <div className={own.enabled ? "text-profit" : "text-slate-500"}>● {t(own.enabled ? "Trading on" : "Trading off")}</div>
+          <div className={own.enabled ? "text-profit" : "text-slate-500"}>● {t(own.enabled ? "Trading on" : "Trading off")}{holding ? ` · ${t("holding")}` : ""}</div>
         </button>
         <div className="text-slate-300">
-          <div>{t("Liquidity sweep")} · 5M <span className={custom ? "text-violet-200" : "text-slate-500"}>· {custom ? `${custom} ${t("own settings")}` : t("shared settings")}</span></div>
+          <div>{t(trend ? "Daily trend · buy only" : "Liquidity sweep · 5M")} <span className={custom ? "text-violet-200" : "text-slate-500"}>· {custom ? `${custom} ${t("own settings")}` : t("shared settings")}</span></div>
           <div className="num mt-0.5 text-[11px] text-slate-400">
-            {t("sweep")} {gold ? `${params.xau_min_depth_pips}–${params.xau_max_depth_pips} pips` : `${params.btc_min_depth_pct}–${params.btc_max_depth_pct}%`} · TP1 1:{params.tp1_rr} · {t("confidence")} ≥ {rules.min_confidence} · {t("risk")} {rules.risk_per_trade_pct}%
+            {trend ? <>{t("close above the")} {params.trend_days}{t("-day high")} · {t("stop")} {params.trend_atr_mult}× {t("daily range")} · {t("risk")} {rules.risk_per_trade_pct}%</> : <>{t("sweep")} {gold ? `${params.xau_min_depth_pips}–${params.xau_max_depth_pips} pips` : `${params.btc_min_depth_pct}–${params.btc_max_depth_pct}%`} · TP1 1:{params.tp1_rr} · {t("confidence")} ≥ {rules.min_confidence} · {t("risk")} {rules.risk_per_trade_pct}%</>}
           </div>
         </div>
         <div>
@@ -137,7 +155,7 @@ function Row({ instrument, testing, busy, onTest }: { instrument: Instrument; te
 /** Which strategy each symbol trades, with what settings, and how it did on real prices. */
 export function StrategyView() {
   const t = useT();
-  const { instruments, dataSource, rules, params, setView, exchanges } = useStore();
+  const { instruments, dataSource, rules, params, setView, exchanges, strategies } = useStore();
   const [testing, setTesting] = useState<Instrument | null>(null);
   const [batch, setBatch] = useState(false);
   // Kraken has too little history to test on, so its coins use Binance prices
@@ -160,25 +178,34 @@ export function StrategyView() {
     setBatch(false);
   };
   if (!rules || !params) return <div className="skeleton h-80 rounded-2xl" />;
+  const trend = instruments.some((i) => strategies[i] === "trend");
   const market = exchanges.find((x) => x.id === dataSource)?.label ?? (dataSource === "mt5" ? "MT5" : t("Demo (synthetic)"));
   return (
     <div className="h-full space-y-3 overflow-y-auto pb-2">
       <Glass className="p-4" title={t("How the desk trades")} glow="violet">
-        <div className="mt-3 grid gap-2 text-xs text-slate-300 md:grid-cols-4">
+        {trend && (
+          <div className="mt-3 grid gap-2 text-xs text-slate-300 md:grid-cols-4">
+            <p><b className="text-white">1 · {t("New high")}</b><br />{t("Each day at 00:00 UTC, check whether the coin closed above its highest price of the last")} {params.trend_days} {t("days")}.</p>
+            <p><b className="text-white">2 · {t("Buy")}</b><br />{t("Buy it, up to 12 hours later if the computer was off. The desk never sells short.")}</p>
+            <p><b className="text-white">3 · {t("Stop follows")}</b><br />{t("The stop moves up with the price each day and never down. There is no profit target.")}</p>
+            <p><b className="text-white">4 · AEGIS</b><br />{t("Block it if costs, spread, daily loss, free cash or open-trade limits fail.")}</p>
+          </div>
+        )}
+        {!trend && <div className="mt-3 grid gap-2 text-xs text-slate-300 md:grid-cols-4">
           <p><b className="text-white">1 · {t("Level")}</b><br />{t("Mark where stop-losses gather: previous day, Asian range, 4H swings, equal highs and lows.")}</p>
           <p><b className="text-white">2 · {t("Sweep")}</b><br />{t("Price spikes through the level, then closes back inside with a strong candle.")}</p>
           <p><b className="text-white">3 · {t("Entry")}</b><br />{t("Trade the reversal, stop beyond the spike, first target at")} 1:{params.tp1_rr}.</p>
           <p><b className="text-white">4 · AEGIS</b><br />{t("Block it if the score, spread, costs, daily loss or open-trade limits fail.")}</p>
-        </div>
+        </div>}
         <p className="mt-3 text-[11.5px] text-slate-400">
-          {t("Account limits are always shared by all symbols:")} {t("max open trades")} {rules.max_open_trades} · {t("daily loss stop")} {rules.daily_drawdown_kill_pct}%.{" "}
+          {t("Account limits are always shared by all symbols:")} {t("max open trades")} {trend ? rules.trend_max_open : rules.max_open_trades} · {t("daily loss stop")} {rules.daily_drawdown_kill_pct}%.{" "}
           <button className="text-cyan-200 underline" onClick={() => setView("settings")}>{t("Edit shared settings")}</button>
         </p>
       </Glass>
       <Glass className="p-4" title={`${t("Strategy by symbol")} · ${market}`} right={
         <button className="btn-primary px-3 py-1.5 text-xs" disabled={!source || !!testing || batch} onClick={() => void runAll()}>{testing && batch ? `${t("Testing…")} ${testing}` : t("Test all symbols")}</button>}>
         <p className="mb-2 mt-2 text-[11.5px] text-amber-200/80">
-          {source ? t("Tests use the last 60 days of real prices, with spread and fees. A good past result does not guarantee future profit.") : t("Choose real market data in Settings to test symbols. Synthetic prices contain planted wins.")}
+          {source ? t(trend ? "Tests use up to 5 years of real daily prices, one coin at a time, with today's spread and fees. A good past result does not guarantee future profit." : "Tests use the last 60 days of real prices, with spread and fees. A good past result does not guarantee future profit.") : t("Choose real market data in Settings to test symbols. Synthetic prices contain planted wins.")}
         </p>
         {instruments.map((i) => <Row key={i} instrument={i} testing={testing === i} busy={!source || !!testing || batch} onTest={() => void run(i)} />)}
       </Glass>

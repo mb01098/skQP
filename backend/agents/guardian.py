@@ -7,6 +7,7 @@ from ..config import EXCHANGE_FEE_PCT
 from ..core.indicators import SPECS
 from ..core.models import AgentResult, AgentStatus
 from ..core.risk import evaluate
+from ..core.trend import coin_spec, free_cash
 from .base import Agent, CycleContext
 
 
@@ -26,14 +27,17 @@ class GuardianAgent(Agent):
             if snap:
                 spec = spec.__class__(**{**spec.__dict__, "volume_min": snap["volume_min"], "volume_step": snap["volume_step"],
                                          "volume_max": snap["volume_max"], "contract_size": snap["contract_size"]})
+        trend = setup.strategy == "trend"
+        if trend:
+            spec = coin_spec(ctx.instrument)
         checks, vol, risk_amt = evaluate(
             svc.rules_for(ctx.instrument), svc.guardian_state,
             instrument=ctx.instrument, direction=setup.direction, entry=plan.entry_price, stop=plan.stop_loss,
             tp1=plan.take_profit_1, confidence=decision.confidence_score, session=setup.session,
-            spread_points=ctx.spread_points, equity=ctx.equity, open_trades=svc.open_trade_count(),
+            spread_points=ctx.spread_points, equity=ctx.equity, open_trades=svc.open_trade_count(setup.strategy),
             signal_id=setup.signal_id, level_key=f"{ctx.instrument}:{setup.level.name}", candle_hour_utc=hour,
             analyst_bias=decision.bias, spec=spec, tick_value=ctx.tick_value, tick_size=ctx.tick_size,
-            now=svc.clock(), fee_pct=EXCHANGE_FEE_PCT.get(ctx.source, 0.0), enabled=svc.symbol_enabled(ctx.instrument),
+            now=svc.clock(), fee_pct=EXCHANGE_FEE_PCT.get(ctx.source, 0.0), enabled=svc.symbol_enabled(ctx.instrument), trend=trend, cash=free_cash(svc.paper, ctx.equity) if trend else None,
         )
         ctx.checks = [c.__dict__ for c in checks]
         ctx.volume, ctx.risk_amount = vol, risk_amt

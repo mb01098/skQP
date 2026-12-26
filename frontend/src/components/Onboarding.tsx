@@ -8,7 +8,7 @@ const STEPS = [
   { sel: "[data-tour=constellation]", title: "Seven AI agents", body: "Every 5-minute close, data flows Scout → Cartographer → Hunter → Analyst → Guardian → Executioner → Chronicler. Click any orb to inspect its reasoning." },
   { sel: "[data-tour=kpis]", title: "Your account at a glance", body: "Equity, today's P/L, win rate and open risk update live. Paper trading is the default: no real money moves." },
   { sel: "[data-tour=kill]", title: "AEGIS shield & kill switch", body: "The Risk Guardian vetoes anything unsafe. Hold the kill switch to stop all new orders instantly." },
-  { sel: "[data-tour=scenario]", title: "See a sweep happen", body: "Run Demo Scenario plants a textbook liquidity sweep so you can watch the full pipeline in ~30 seconds." },
+  { sel: "[data-tour=account]", title: "Choose where to trade", body: "Use the built-in paper account, or connect a broker's paper account. The dot shows whether it is connected." },
   { sel: "[data-tour=dock]", title: "Mission control dock", body: "Switch between Constellation, Chart, Signals, Backtest, Journal and Settings. Ctrl/Cmd+K opens the command palette." },
 ];
 

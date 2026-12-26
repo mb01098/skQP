@@ -56,6 +56,12 @@ class Settings:
     # Clock the broker stamps candles with; most MT5 brokers run on EET/EEST (UTC+2/+3)
     mt5_server_tz: str = field(default_factory=lambda: os.getenv("MT5_SERVER_TZ", "Europe/Athens").strip() or "Europe/Athens")
 
+    # Paper accounts at outside brokers (test servers only)
+    binance_testnet_key: str = field(default_factory=lambda: os.getenv("BINANCE_TESTNET_KEY", ""), repr=False)
+    binance_testnet_secret: str = field(default_factory=lambda: os.getenv("BINANCE_TESTNET_SECRET", ""), repr=False)
+    alpaca_paper_key: str = field(default_factory=lambda: os.getenv("ALPACA_PAPER_KEY", ""), repr=False)
+    alpaca_paper_secret: str = field(default_factory=lambda: os.getenv("ALPACA_PAPER_SECRET", ""), repr=False)
+
     demo_cycle_seconds: float = field(default_factory=lambda: _float("DEMO_CYCLE_SECONDS", 3.0))
     starting_balance: float = field(default_factory=lambda: _float("PAPER_STARTING_BALANCE", 10000.0))
     db_path: str = field(default_factory=lambda: os.getenv("DB_PATH", str(ROOT_DIR / "backend" / "quantpilot.db")))

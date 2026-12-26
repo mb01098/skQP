@@ -20,12 +20,14 @@ from pydantic import BaseModel
 from .agents import PIPELINE_ORDER
 from .config import CONFIRM_PHRASE, EXCHANGE_FEE_PCT, INSTRUMENTS, settings
 from .core.backtest import run_backtest
+from .core.brokers import BrokerError
 from .core.events import EventHub
 from .core.exchange import EXCHANGES, LABELS, ExchangeError
 from .core.indicators import SPECS, session_info
 from .core.orchestrator import Orchestrator, Services
 from .core.risk import RiskRules
 from .core.strategy import StrategyParams
+from .core.trend import run_trend_backtest
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)-7s %(name)s: %(message)s")
 log = logging.getLogger("quantpilot.api")
@@ -91,6 +93,7 @@ async def state() -> dict:
         "last_cycle": s.state.last_cycle,
         "session": session_info(datetime.fromtimestamp(s.clock(), tz=timezone.utc)),
         "rules": s.rules.to_dict(), "params": s.params.to_dict(), "symbols": s.symbols, "tests": s.db.kv_get("tests", {}),
+        "accounts": s.accounts(), "strategies": {i: s.strategy_for(i) for i in s.instruments()},
         "mt5": s.mt5.last_health, "mt5_sync": s.state.mt5_sync, "confirm_phrase": CONFIRM_PHRASE,
         "kill_switch": s.guardian_state.kill_switch, "mt5_mode_env": settings.mt5_mode,
         "exchanges": [{"id": k, "label": LABELS[k], "instruments": list(f.instruments), "fee_pct": EXCHANGE_FEE_PCT[k]} for k, f in s.exchanges.items()],
@@ -135,6 +138,11 @@ class ModeBody(BaseModel):
 @app.post("/api/mode")
 async def set_mode(body: ModeBody) -> dict:
     s = svc()
+    held = [p for p in s.paper.open_positions() if p.venue != "paper"]
+    if held and (body.execution not in (None, s.state.execution) or body.data_source not in (None, s.state.data_source)):
+        return {"ok": False, "message": f"Close your {len(held)} open broker trade(s) first."}
+    if s.broker() and body.execution is None and body.data_source not in (None, *EXCHANGES):
+        return {"ok": False, "message": "This account trades coins at exchange prices. Choose another trading account first."}
     if body.execution == "mt5":
         h = await asyncio.to_thread(s.mt5.health)
         if not s.mt5.is_ready():
@@ -142,8 +150,13 @@ async def set_mode(body: ModeBody) -> dict:
             return {"ok": False, "message": f"MT5 execution unavailable. {fix}"}
         s.switch_source("mt5")
         s.state.execution = "mt5"
-    elif body.execution == "paper":
+        s.db.kv_set("execution", "paper")  # MT5 orders are never resumed on their own after a restart
+    elif body.execution == "paper" and not s.broker():
         s.state.execution = "paper"
+    elif body.execution == "paper" or body.execution in s.brokers:
+        problem = await asyncio.to_thread(s.use_account, body.execution)
+        if problem:
+            return {"ok": False, "message": problem}
     if body.data_source == "demo":
         if s.state.execution == "mt5":
             return {"ok": False, "message": "MT5 execution needs MT5 data. Switch execution to Paper first."}
@@ -164,7 +177,8 @@ async def set_mode(body: ModeBody) -> dict:
     s.state.last_seen_bar.clear()
     s.guardian_state.day_start_equity = s.equity()
     hub.emit("mode", {"mode": s.mode_label(), "data_source": s.state.data_source, "execution": s.state.execution,
-                      "instruments": list(s.instruments())})
+                      "instruments": list(s.instruments()), "accounts": s.accounts(),
+                      "strategies": {i: s.strategy_for(i) for i in s.instruments()}})
     return {"ok": True, "mode": s.mode_label(), "data_source": s.state.data_source, "execution": s.state.execution}
 
 
@@ -183,6 +197,10 @@ def _setting_errors(rules: RiskRules, params: StrategyParams, new_rules: dict, n
             errors.append("XAU minimum sweep depth must be below the maximum.")
         if float(p["btc_min_depth_pct"]) >= float(p["btc_max_depth_pct"]):
             errors.append("Crypto minimum sweep depth must be below the maximum.")
+        if not 5 <= int(p["trend_days"]) <= 100:
+            errors.append("Trend breakout days must be between 5 and 100.")
+        if not 1 <= float(p["trend_atr_mult"]) <= 10:
+            errors.append("Trend stop distance must be between 1 and 10.")
         if float(p["displacement_mult"]) < 1.0:
             errors.append("Displacement multiplier must be at least 1.0x.")
         min_rr = float({**rules.to_dict(), **new_rules}["min_rr"])
@@ -219,6 +237,7 @@ SYMBOL_RULES = {"risk_per_trade_pct", "min_rr", "min_confidence", "cooldown_minu
 
 class SymbolBody(BaseModel):
     enabled: bool = True
+    strategy: Optional[Literal["trend", "sweep"]] = None  # None: the usual one for this market
     rules: dict[str, float] = {}
     params: dict[str, float] = {}
 
@@ -238,13 +257,16 @@ async def update_symbol(instrument: str, body: SymbolBody) -> dict:
         return {k: type(getattr(shared, k))(v) for k, v in values.items()}
 
     own = {"enabled": body.enabled, "rules": typed(s.rules, body.rules), "params": typed(s.params, body.params)}
+    if body.strategy == "sweep":  # the daily trend is the usual strategy for coins
+        own["strategy"] = "sweep"
     if own == {"enabled": True, "rules": {}, "params": {}}:
         s.symbols.pop(instrument, None)
     else:
         s.symbols[instrument] = own
     s.db.kv_set("symbols", s.symbols)
-    hub.emit("symbols", s.symbols)
-    return {"ok": True, "errors": [], "symbols": s.symbols}
+    strategies = {i: s.strategy_for(i) for i in s.instruments()}
+    hub.emit("symbols", {"symbols": s.symbols, "strategies": strategies})
+    return {"ok": True, "errors": [], "symbols": s.symbols, "strategies": strategies}
 
 
 class KillBody(BaseModel):
@@ -257,26 +279,44 @@ async def kill(body: KillBody) -> dict:
     return await asyncio.to_thread(orch().engage_kill_switch, body.engaged, body.close_all)
 
 
-class ScenarioBody(BaseModel):
-    instrument: Optional[str] = None
-
-
-@app.post("/api/demo/scenario")
-async def demo_scenario(body: ScenarioBody) -> dict:
-    return orch().run_demo_scenario(body.instrument)
-
-
 @app.post("/api/paper/close/{pos_id}")
 async def paper_close(pos_id: str) -> dict:
     s = svc()
     pos = s.paper.positions.get(pos_id)
     if not pos:
         return {"ok": False, "message": "Position not found (it may have just closed)."}
-    s.paper._close(pos, s.last_price(pos.instrument), "Manual close", s.clock())
+    try:
+        await asyncio.to_thread(s.close_position, pos, s.last_price(pos.instrument), "Manual close", s.clock())
+    except BrokerError as exc:
+        return {"ok": False, "message": str(exc)}
     d = pos.model_dump()
-    s.db.record_trade(d)
     hub.emit("position_event", {"instrument": pos.instrument, "type": "manual", "position": d})
     return {"ok": True, "position": d}
+
+
+def _save_test(s: Services, body: "BacktestBody", strategy: str, days: int, res: dict) -> None:
+    last = {"source": body.source, "strategy": strategy, "days": days, "at": time.time(), "rules": s.rules_for(body.instrument).to_dict(),
+            "params": s.params_for(body.instrument).to_dict(), **{k: res["stats"][k] for k in ("return_pct", "trades", "profit_factor", "max_drawdown_pct")}}
+    s.db.kv_set("tests", {**(s.db.kv_get("tests", {}) or {}), body.instrument: last})
+    hub.emit("tests", {body.instrument: last})
+
+
+TREND_TEST_DAYS = 1825  # five years: the daily trend makes only a few trades a year
+
+
+async def _trend_backtest(s: Services, body: "BacktestBody") -> dict:
+    """Test the daily trend on up to five years of real daily candles."""
+    inst = body.instrument
+    try:
+        days = await asyncio.to_thread(s.exchanges[body.source].daily_history, inst, TREND_TEST_DAYS)
+    except ExchangeError as exc:
+        return {"ok": False, "message": str(exc)}
+    if len(days) < 60:
+        return {"ok": False, "message": f"Only {len(days)} days of {inst} prices are available: too few to test."}
+    res = await asyncio.to_thread(run_trend_backtest, {inst: days}, {inst: s.rules_for(inst)}, {inst: s.params_for(inst)}, settings.starting_balance,
+                                  EXCHANGE_FEE_PCT[body.source])
+    _save_test(s, body, "trend", len(days), res)
+    return {"ok": True, "source": body.source, **res}
 
 
 class BacktestBody(BaseModel):
@@ -284,6 +324,7 @@ class BacktestBody(BaseModel):
     days: int = 45
     seed: int = 42
     source: Literal["demo", "mt5", "binance", "coinbase", "kraken"] = "demo"
+    strategy: Optional[Literal["trend", "sweep"]] = None  # None: what the symbol trades with this price source
 
 
 @app.post("/api/backtest")
@@ -291,6 +332,9 @@ async def backtest(body: BacktestBody) -> dict:
     s = svc()
     if body.instrument not in (s.exchanges[body.source].instruments if body.source in EXCHANGES else INSTRUMENTS):
         return {"ok": False, "message": f"{LABELS.get(body.source, 'This price source')} does not offer {body.instrument}."}
+    strategy = (body.strategy or s.strategy_for(body.instrument, body.source)) if body.source in EXCHANGES else "sweep"
+    if strategy == "trend":
+        return await _trend_backtest(s, body)
     days = max(10, min(body.days, 180))
 
     def prog(x: float) -> None:
@@ -314,10 +358,7 @@ async def backtest(body: BacktestBody) -> dict:
     fee = EXCHANGE_FEE_PCT.get(body.source, 0.0)
     res = await asyncio.to_thread(run_backtest, body.instrument, days, s.rules_for(body.instrument), s.params_for(body.instrument), settings.starting_balance, history, body.seed, prog, fee)
     if history:  # the Strategy tab shows each symbol's latest test on real prices
-        last = {"source": body.source, "days": days, "at": time.time(), "rules": s.rules_for(body.instrument).to_dict(),
-                "params": s.params_for(body.instrument).to_dict(), **{k: res["stats"][k] for k in ("return_pct", "trades", "profit_factor", "max_drawdown_pct")}}
-        s.db.kv_set("tests", {**(s.db.kv_get("tests", {}) or {}), body.instrument: last})
-        hub.emit("tests", {body.instrument: last})
+        _save_test(s, body, "sweep", days, res)
     return {"ok": True, "source": body.source, **res}
 
 
@@ -326,6 +367,56 @@ async def review_now() -> dict:
     day = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     text = await asyncio.to_thread(orch().write_review, day)
     return {"ok": True, "day": day, "text": text}
+
+
+# ============================================================ trading accounts
+@app.get("/api/accounts")
+async def accounts() -> dict:
+    s = svc()
+    mt5 = [{"id": -i - 1, "ts": r["ts"], "account": "mt5", "kind": r["kind"], "instrument": r["symbol"], "side": "", "qty": r["volume"], "price": r["price"],
+            "order_id": str(r["ticket"] or ""), "message": r["message"]} for i, r in enumerate(s.db.mt5_log(100))]
+    return {"accounts": s.accounts(), "log": sorted(s.db.trader_log(200) + mt5, key=lambda r: -r["ts"])[:200]}
+
+
+@app.post("/api/accounts/{account}/check")
+async def check_account(account: str) -> dict:
+    s = svc()
+    if account in s.brokers:
+        r = await asyncio.to_thread(s.brokers[account].check)
+        s.log_order(account, "connected" if r["connected"] else "disconnected", r["message"])
+    elif account == "mt5":
+        await asyncio.to_thread(s.mt5.connect)
+        await asyncio.to_thread(s.mt5.health)
+    hub.emit("accounts", s.accounts())
+    return {"ok": True, "accounts": s.accounts()}
+
+
+@app.post("/api/accounts/{account}/test-order")
+async def test_broker_order(account: str) -> dict:
+    """Buy about $20 of Bitcoin on a broker's paper account and sell it again, to prove that orders work."""
+    s = svc()
+    broker = s.brokers.get(account)
+    if not broker:
+        return {"ok": False, "message": "Unknown broker account."}
+
+    def round_trip() -> str:
+        price = s.exchanges["binance"].rates("BTCUSD")[-1]["close"]
+        tag = f"qp-t-{int(time.time())}"
+        with s.trade_lock:
+            bought = broker.buy("BTCUSD", 20 / price, price, tag + "-b")
+            s.log_order(account, "filled", "Test order: bought", "BTCUSD", "BUY", bought.qty, bought.price, bought.order_id)
+            sold = broker.sell("BTCUSD", bought.qty, tag + "-s")
+        if not sold:
+            raise BrokerError("The test purchase could not be sold again.")
+        s.log_order(account, "filled", "Test order: sold again", "BTCUSD", "SELL", sold.qty, sold.price, sold.order_id)
+        return f"Bought and sold {bought.qty:g} BTC on {broker.label}."
+
+    try:
+        msg = await asyncio.to_thread(round_trip)
+    except (BrokerError, ExchangeError) as exc:
+        s.log_order(account, "failed", f"Test order: {exc}", "BTCUSD")
+        return {"ok": False, "message": str(exc)}
+    return {"ok": True, "message": msg}
 
 
 # ============================================================ MT5 endpoints

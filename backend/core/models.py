@@ -38,8 +38,9 @@ class LiquidityLevel(BaseModel):
 
 
 class Setup(BaseModel):
-    """A rule-based sweep candidate produced by the Hunter (exact numbers)."""
+    """A rule-based candidate produced by the Hunter (exact numbers). A trend trade has no targets: both are 0."""
 
+    strategy: Literal["sweep", "trend"] = "sweep"
     signal_id: str = Field(default_factory=lambda: uuid.uuid4().hex[:12])
     instrument: str
     direction: Literal["LONG", "SHORT"]
@@ -64,7 +65,7 @@ class Setup(BaseModel):
         return abs(self.entry_price - self.stop_loss)
 
 
-Bias = Literal["BULLISH_SWEEP_LONG", "BEARISH_SWEEP_SHORT", "NO_TRADE"]
+Bias = Literal["BULLISH_SWEEP_LONG", "BEARISH_SWEEP_SHORT", "TREND_LONG", "NO_TRADE"]
 
 
 class SweepDetails(BaseModel):
@@ -115,6 +116,9 @@ class AnalystDecision(BaseModel):
 class Position(BaseModel):
     """A paper or MT5 position as shown in the UI."""
 
+    strategy: Literal["sweep", "trend"] = "sweep"
+    managed_day: int = 0  # trend only: last daily candle the stop was moved for
+
     id: str
     signal_id: str
     instrument: str
@@ -135,6 +139,8 @@ class Position(BaseModel):
     unrealized_pnl: float = 0.0
     tp1_hit: bool = False
     breakeven: bool = False
-    venue: Literal["paper", "mt5"] = "paper"
+    venue: Literal["paper", "mt5", "binance_testnet", "alpaca"] = "paper"
+    exit_reason: Optional[str] = None  # broker trades: the desk wants out and the sell order is not confirmed yet
+    exits: int = 0  # broker trades: sell orders that filled only partly
     ticket: Optional[int] = None
     close_reason: Optional[str] = None

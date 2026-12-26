@@ -9,6 +9,16 @@ import { useT } from "../lib/i18n";
 function items(c: CycleSummary, mult: number) {
   const s = c.setup!;
   const chk = (n: string) => c.checks.find((x) => x.name === n);
+  const risk = { label: "Guardian approved", ok: c.checks.length ? c.checks.every((x) => x.passed) : null, detail: c.checks.filter((x) => !x.passed).map((x) => x.name).join(", ") || "All AEGIS checks passed" };
+  if (s.strategy === "trend") {
+    return [
+      { label: "New high", ok: true, detail: `${s.level.name} @ ${px(s.level.price, s.instrument)}` },
+      { label: "Daily close above it", ok: true, detail: `+${s.extension_depth}%` },
+      { label: "Stop follows the price", ok: true, detail: `SL ${px(s.stop_loss, s.instrument)}` },
+      { label: "Trading costs", ok: chk("Trading costs")?.passed ?? null, detail: chk("Trading costs")?.detail ?? "Off" },
+      risk,
+    ];
+  }
   const unit = s.extension_unit === "pips" ? " pips" : "%";
   const approved = c.outcome === "taken" || (c.checks.length > 0 && c.checks.every((x) => x.passed));
   return [
@@ -28,6 +38,7 @@ export function WhyThisTrade({ compact = false }: { compact?: boolean }) {
   const instrument = useStore((s) => s.instrument);
   const cycle = useStore((s) => s.lastCycle[s.instrument]);
   const params = useStore((s) => s.params);
+  const trend = useStore((s) => s.strategies[s.instrument] === "trend");
   const analystMode = useStore((s) => s.analystMode);
   const beginner = useStore((s) => s.beginner);
 
@@ -36,7 +47,7 @@ export function WhyThisTrade({ compact = false }: { compact?: boolean }) {
       <Glass className="p-4" title={`${t("Why this trade?")} · ${instrument}`}>
         <div className="mt-3 flex items-center gap-3 text-sm text-slate-400">
           <span className="relative flex h-3 w-3"><span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-cyan-400 opacity-60" /><span className="relative inline-flex h-3 w-3 rounded-full bg-cyan-500" /></span>
-          {t("The Hunter is scanning for a liquidity sweep. Press ")}<b className="text-cyan-200">{t("Run Demo Scenario")}</b>{t(" to see one now.")}
+          {t(trend ? "Waiting for a daily close above the 20-day high. Most days have none." : "The Hunter is scanning for a liquidity sweep.")}
         </div>
         <div className="mt-3 space-y-2">{[0, 1, 2].map((i) => <div key={i} className="skeleton h-4 rounded" />)}</div>
       </Glass>
@@ -75,13 +86,13 @@ export function WhyThisTrade({ compact = false }: { compact?: boolean }) {
             <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.8 }}
               className="mt-3 rounded-xl border border-violet-neon/25 bg-violet-500/[0.07] p-3">
               <div className="mb-1 flex items-center gap-2 text-[10px] uppercase tracking-widest text-violet-300">
-                <span>◆ Analyst · {t(analystMode === "claude" ? "Claude" : "rule-based")}</span>
+                <span>◆ Analyst · {t(s.strategy === "trend" ? "daily trend rule" : analystMode === "claude" ? "Claude" : "rule-based")}</span>
               </div>
               <p className="text-[12.5px] leading-relaxed text-slate-200">{d.reasoning}</p>
               {!beginner && (
                 <div className="mt-2 grid grid-cols-4 gap-1.5 text-center">
                   {[["Entry", d.trade_plan.entry_price, "text-cyan-200"], ["SL", d.trade_plan.stop_loss, "text-rose-300"],
-                    ["TP1", d.trade_plan.take_profit_1, "text-emerald-300"], ["TP2", d.trade_plan.take_profit_2, "text-emerald-200"]].map(([k, v, c]) => (
+                    ["TP1", d.trade_plan.take_profit_1, "text-emerald-300"], ["TP2", d.trade_plan.take_profit_2, "text-emerald-200"]].filter(([, v]) => v).map(([k, v, c]) => (
                     <div key={k as string} className="rounded-lg bg-black/25 px-1 py-1">
                       <div className="text-[9px] uppercase text-slate-500">{k}</div>
                       <div className={`num text-[11px] ${c}`}>{px(v as number, s.instrument)}</div>

@@ -1,7 +1,7 @@
 import { create } from "zustand";
 import type {
-  AgentName, AgentResult, Candle, CycleSummary, Exchange, Instrument, Kpis, Mt5Deal, Mt5Health, Mt5LogRow, Mt5Position,
-  PaperPosition, Params, Rules, SessionInfo, SymbolSettings, SymbolTest, Toast, ViewId,
+  Account, AgentName, AgentResult, Candle, CycleSummary, Exchange, Instrument, Kpis, Mt5Deal, Mt5Health, Mt5LogRow, Mt5Position,
+  PaperPosition, Params, Rules, SessionInfo, StrategyId, SymbolSettings, SymbolTest, Toast, TraderLogRow, ViewId,
 } from "../lib/types";
 import { safeStorage } from "../lib/storage";
 
@@ -52,6 +52,9 @@ interface State {
   params: Params | null;
   symbols: Record<Instrument, SymbolSettings>;
   tests: Record<Instrument, SymbolTest>;
+  strategies: Record<Instrument, StrategyId>;
+  accounts: Account[];
+  traderLog: TraderLogRow[];
   mt5: Mt5Health | null;
   mt5Positions: Mt5Position[];
   mt5Deals: Mt5Deal[];
@@ -114,6 +117,9 @@ export const useStore = create<State>((set, get) => ({
   params: null,
   symbols: {},
   tests: {},
+  strategies: {},
+  accounts: [],
+  traderLog: [],
   mt5: null,
   mt5Positions: [],
   mt5Deals: [],

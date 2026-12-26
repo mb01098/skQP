@@ -65,3 +65,21 @@ def test_cost_veto():
 
 def test_switched_off_symbol_is_vetoed():
     assert not _checks(enabled=False)["Symbol on"].passed and "Symbol on" not in _checks()
+
+
+@pytest.mark.parametrize("saved, expected", [(None, "binance"), ("mt5", "binance"), ("kraken", "kraken"), ("demo", "demo")])
+def test_starts_on_real_prices_unless_synthetic_was_chosen(api, saved, expected):
+    import asyncio
+
+    import backend.main as m
+
+    _, svc = api
+    svc.db.kv_set("data_source", saved)
+
+    async def go():
+        m.orchestrator._cycle_loop = m.orchestrator._broker_loop = m.orchestrator._mt5_health_loop = m.orchestrator._mt5_sync_loop = lambda: asyncio.sleep(0)
+        svc.mt5.mt5, svc.mt5.connect, svc.mt5.health = None, lambda: False, lambda: {"connected": False, "issues": []}
+        await m.orchestrator.start()
+
+    asyncio.run(go())
+    assert svc.state.data_source == expected

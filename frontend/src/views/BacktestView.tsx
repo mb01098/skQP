@@ -47,6 +47,8 @@ export function BacktestView() {
   useEffect(() => {
     if (!instruments.includes(instrument)) setInstrument(instruments[0]);
   }, [source, exchanges]);
+  const symbols = useStore((s) => s.symbols);
+  const trend = !!exchange && symbols[instrument]?.strategy !== "sweep";
   const [running, setRunning] = useState(false);
   const [res, setRes] = useState<BacktestResult | null>(null);
   const [replay, setReplay] = useState(0);
@@ -112,10 +114,10 @@ export function BacktestView() {
               ))}
             </div>
           </div>
-          <label className="w-56">
+          {trend ? <div className="text-xs text-slate-300"><div className="label mb-1">{t("Strategy")}</div>{t("Daily trend · up to 5 years")}</div> : <label className="w-56">
             <div className="label mb-1">{t("Days of history:")} <span className="num text-white">{days}</span></div>
             <input type="range" min={15} max={120} value={days} onChange={(e) => setDays(Number(e.target.value))} className="w-full accent-violet-400" />
-          </label>
+          </label>}
           {!beginner && source === "demo" && (
             <label className="w-28">
               <div className="label mb-1">{t("Seed")}</div>
@@ -129,7 +131,7 @@ export function BacktestView() {
             </div>
           )}
         </div>
-        {exchange && <p className="mt-3 text-[11.5px] text-cyan-100/80">{t("Real prices. Every order is charged today's spread and a fee of")} {exchange.fee_pct}%. {t("Short trades and position sizes above the balance assume a margin or futures account.")}</p>}
+        {exchange && <p className="mt-3 text-[11.5px] text-cyan-100/80">{t("Real prices. Every order is charged today's spread and a fee of")} {exchange.fee_pct}%. {!trend && t("Short trades and position sizes above the balance assume a margin or futures account.")}</p>}
         {source === "demo" && <p className="mt-3 text-[11.5px] text-rose-300">{t("Synthetic prices contain planted winning sweeps. These results say nothing about real profit.")}</p>}
         <p className="mt-3 text-[11.5px] text-amber-200/80">{t("Backtests on synthetic or historical data do not guarantee future results. The Analyst uses rule-based scoring here for reproducibility.")}</p>
       </Glass>
