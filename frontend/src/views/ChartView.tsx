@@ -39,6 +39,7 @@ function LiveChart() {
   const candles = useStore((s) => s.candles[s.instrument]);
   const cycle = useStore((s) => s.lastCycle[s.instrument]);
   const fitted = useRef<string>("");
+  const mt5On = useStore((s) => !!s.mt5?.connected);
 
   useEffect(() => {
     if (!el.current) return;
@@ -66,7 +67,7 @@ function LiveChart() {
   useEffect(() => {
     loadCandles(instrument).catch(() => undefined);
     fitted.current = "";
-  }, [instrument]);
+  }, [instrument, mt5On]); // load again when MetaTrader comes back
 
   useEffect(() => {
     if (!series.current || !candles) return;

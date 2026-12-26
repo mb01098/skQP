@@ -30,10 +30,13 @@ from .trend import DAY, atr_series, next_stop
 
 log = logging.getLogger("quantpilot.orchestrator")
 
+MT5_WAITING = "Waiting for MetaTrader 5: open it and log in to get live metal prices. Nothing is traded until then."
+MT5_CATCH_UP = 5000  # 5M candles read after a restart or outage (over three weeks of metals trading)
+
 
 @dataclass
 class RuntimeState:
-    data_source: str = "demo"  # demo | mt5 | binance | coinbase | kraken
+    data_source: str = "demo"  # demo | mt5 (with CRYPTO_BROKERS=on also binance | coinbase | kraken)
     execution: str = "paper"  # paper | mt5 | binance_testnet | alpaca
     paused: bool = False
     banner: Optional[str] = None
@@ -56,7 +59,7 @@ class Services:
         self.guardian_state = GuardianState()
         self.state = RuntimeState()
         self.feed = DemoFeed(INSTRUMENTS)
-        self.exchanges = {name: ExchangeFeed(name) for name in EXCHANGES}
+        self.exchanges = {name: ExchangeFeed(name) for name in EXCHANGES} if settings.crypto_brokers else {}
         self.brokers: dict[str, Broker] = {} if not settings.crypto_brokers else {
             "binance_testnet": BROKERS["binance_testnet"](settings.binance_testnet_key, settings.binance_testnet_secret),
             "alpaca": BROKERS["alpaca"](settings.alpaca_paper_key, settings.alpaca_paper_secret)}
@@ -65,7 +68,7 @@ class Services:
         self.mt5 = MT5Bridge(self.db, login=settings.mt5_login, password=settings.mt5_password, server=settings.mt5_server,
                              path=settings.mt5_path, magic=settings.mt5_magic, deviation=settings.mt5_deviation,
                              mt5_module=mt5_module, allow_live_env=settings.mt5_mode == "live",
-                             server_tz=settings.mt5_server_tz,
+                             server_tz=settings.mt5_server_tz, instruments=INSTRUMENTS,
                              on_event=lambda kind, payload: self.hub.emit(kind, payload))
         self.analyst = AnalystAgent(settings.anthropic_api_key, settings.anthropic_model, settings.analyst_timeout_s)
         self.agents = [ScoutAgent(), CartographerAgent(), HunterAgent(), self.analyst, GuardianAgent(),
@@ -78,7 +81,10 @@ class Services:
     def instruments(self) -> tuple[str, ...]:
         """Markets the desk trades with the current price source."""
         feed = self.exchanges.get(self.state.data_source)
-        return feed.instruments if feed else INSTRUMENTS
+        if feed:
+            return feed.instruments
+        offered = (self.mt5.last_health.get("symbols") or {}) if self.state.data_source == "mt5" else {}
+        return tuple(i for i in INSTRUMENTS if offered.get(i, True)) or INSTRUMENTS  # hide what the broker does not list
 
     def rules_for(self, instrument: str) -> RiskRules:
         """Shared rules with this symbol's own values on top."""
@@ -115,7 +121,7 @@ class Services:
                     "account": None, "coins": [], "note": "", "signup": "", "env": []}
             return {**base, **kw}
 
-        out = [row("paper", "Built-in paper", message="Ready.", coins=list(CRYPTO), note="Simulated on this computer with real prices, spread and fees. No sign-up.")]
+        out = [row("paper", "Built-in paper", message="Ready.", coins=list(CRYPTO if self.exchanges else self.instruments()), note="Simulated on this computer with real prices, spread and fees. No sign-up.")]
         for b in self.brokers.values():
             out.append(row(b.id, b.label, configured=b.configured, coins=list(b.coins), note=b.note, signup=b.signup, env=list(b.env),
                            **{k: b.last[k] for k in ("connected", "message", "account")}))
@@ -124,7 +130,7 @@ class Services:
         ready = self.mt5.connected and self.mt5.is_ready()
         out.append(row("mt5", "MetaTrader 5", configured=bool(acc), connected=ready, coins=[i for i in INSTRUMENTS if (h.get("symbols") or {}).get(i)],
                        message=("Connected." if not issues else issues[0]["message"]) if ready else (issues[0]["fix"] if issues else "Open MetaTrader 5 and log in."),
-                       note="Gold and Bitcoin with the 5-minute strategy, if your MT5 broker offers them.",
+                       note="Gold, silver and other metals with the 5-minute strategy, if your MT5 broker offers them.",
                        account={"number": f"…{str(acc['login'])[-4:]} · {acc.get('server', '')} · {acc.get('trade_mode', '')}", "cash": acc.get("balance"),
                                 "equity": acc.get("equity"), "currency": acc.get("currency", "")} if acc.get("login") else None))
         return out
@@ -191,8 +197,8 @@ class Services:
         return True
 
     def save_paper(self) -> None:
-        """Keep the account in use across restarts: trend trades last for weeks."""
-        if self.state.data_source in EXCHANGES:
+        """Keep the account in use across restarts. Synthetic prices are never saved."""
+        if self.state.data_source != "demo":
             seen = {p.instrument: self.state.last_seen_bar.get(p.instrument) or self.paper_seen.get(p.instrument) or int(p.opened_at)
                     for p in self.paper.open_positions()}
             self.db.kv_set(f"account:{self.state.execution}", {"source": self.state.data_source, "balance": self.paper.balance, "seen": seen,
@@ -227,9 +233,9 @@ class Services:
         if source == self.state.data_source:
             return
         closed = self.close_paper("Market data changed")
-        from_real, self.state.data_source = self.state.data_source in EXCHANGES, source
-        if source in EXCHANGES and not from_real:
-            self.load_paper()  # Demo and MT5 results do not count in the real-price account
+        from_real, self.state.data_source = self.state.data_source != "demo", source
+        if source != "demo" and not from_real:
+            self.load_paper()  # Demo results do not count in the real-price account
         self.state.last_cycle.clear()
         self.state.last_seen_bar.clear()
         self.last_prices.clear()
@@ -271,8 +277,6 @@ class Services:
         seen = self.last_prices.get(instrument) or (feed.last_price(instrument) if feed else None)
         if seen:
             return seen
-        if instrument in self.feed.markets and not feed:
-            return self.feed.last_price(instrument)
         # no real price yet: fall back to what open trades paid, never to a synthetic price
         return next((p.entry_price for p in self.paper.open_positions(instrument)), 0.0)
 
@@ -301,7 +305,7 @@ class Services:
         start = self.guardian_state.day_start_equity or eq
         account = self.state.execution
         # synthetic trades say nothing about a real-price account
-        trades = self.db.account_trades(account, self.db.kv_get(f"first_row:{account}", 0)) if self.state.data_source in EXCHANGES else self.db.trades(500)
+        trades = self.db.account_trades(account, self.db.kv_get(f"first_row:{account}", 0)) if self.state.data_source != "demo" else self.db.trades(500)
         wins = [t for t in trades if (t["pnl"] or 0) > 0]
         dd = max(0.0, (start - eq) / start * 100) if start else 0.0
         open_risk = self.paper.open_risk() if self.state.execution != "mt5" else 0.0
@@ -325,6 +329,7 @@ class Orchestrator:
         self.svc = services
         self._tasks: list[asyncio.Task] = []
         self._mt5_was_ok: Optional[bool] = None
+        self._mt5_waiting = False  # MT5 prices are selected but the terminal is not reachable
         self._exchange_down: Optional[str] = None  # exchange currently failing
 
     # ---------------------------------------------------------------- lifecycle
@@ -335,15 +340,17 @@ class Orchestrator:
             health = await asyncio.to_thread(svc.mt5.health)
             if ok and not svc.settings.demo_mode and health.get("connected"):
                 svc.state.data_source = "mt5"
-            elif not svc.settings.demo_mode:
-                svc.state.banner = "MT5 unavailable: running in Demo mode. " + (health["issues"][0]["fix"] if health["issues"] else "")
         else:
-            if not svc.settings.demo_mode:
-                svc.state.banner = svc.mt5.unavailable_reason()
             svc.mt5.health()
         saved = svc.db.kv_get("data_source")
-        if saved != "demo" and svc.state.data_source != "mt5":  # synthetic prices only when chosen; otherwise real ones
-            svc.state.data_source, svc.state.banner = saved if saved in EXCHANGES else "binance", None
+        if not svc.exchanges:  # metals: MetaTrader prices, or synthetic ones only when chosen
+            svc.state.data_source = "demo" if saved == "demo" else "mt5"
+            if svc.state.data_source == "mt5":
+                svc.load_paper()
+                if not svc.mt5.connected:
+                    svc.state.banner = MT5_WAITING
+        elif saved != "demo" and svc.state.data_source != "mt5":  # synthetic prices only when chosen; otherwise real ones
+            svc.state.data_source = saved if saved in EXCHANGES else "binance"
             account = svc.db.kv_get("execution")
             if account in svc.brokers:
                 svc.state.execution = account
@@ -507,31 +514,44 @@ class Orchestrator:
     async def _mt5_cycle(self) -> None:
         svc = self.svc
         if not svc.mt5.connected:
-            svc.state.execution = "paper"
-            svc.switch_source("binance")
-            svc.state.banner = "MT5 disconnected: now on the built-in paper account with Binance prices."
-            svc.hub.emit("mode", {"mode": svc.mode_label(), "data_source": "binance", "execution": "paper", "instruments": list(svc.instruments()),
+            if self._mt5_waiting:
+                return  # the health loop keeps trying to reconnect
+            self._mt5_waiting, svc.state.execution, svc.state.banner = True, "paper", MT5_WAITING
+            svc.hub.emit("mode", {"mode": svc.mode_label(), "data_source": "mt5", "execution": "paper", "instruments": list(svc.instruments()),
                                   "accounts": svc.accounts(), "strategies": {i: svc.strategy_for(i) for i in svc.instruments()}})
             svc.hub.emit("banner", {"text": svc.state.banner})
-            svc.toast("error", "MT5 disconnected", "Switched to built-in paper trading. Re-open MetaTrader 5 to reconnect.")
+            svc.toast("error", "MT5 disconnected", "Metal prices are paused. Open MetaTrader 5 to reconnect.")
             return
-        new: dict[str, dict] = {}
-        for inst in INSTRUMENTS:
+        if self._mt5_waiting:
+            self._mt5_waiting, svc.state.banner = False, None
+            svc.hub.emit("banner", {"text": None})
+        new: dict[str, list[dict]] = {}
+        for inst in svc.instruments():
             bars = await asyncio.to_thread(svc.mt5.rates, inst, "M5", 3)
             if not bars:
                 continue
-            last = bars[-1]
-            if last["time"] > svc.state.last_seen_bar.get(inst, 0):
-                svc.state.last_seen_bar[inst] = last["time"]
-                new[inst] = last
+            seen = svc.state.last_seen_bar.get(inst) or svc.paper_seen.get(inst)
+            if seen and bars[0]["time"] > seen + BAR:  # restarted or paused: stops must still see every candle since
+                bars = await asyncio.to_thread(svc.mt5.rates, inst, "M5", MT5_CATCH_UP) or bars
+            fresh = [b for b in bars if b["time"] > seen] if seen else bars[-1:]
+            if fresh:
+                new[inst] = fresh
+        if svc.state.data_source != "mt5":
+            return  # switched away while loading
         self._reset_day()
-        for inst, candle in new.items():
+        for inst, fresh in new.items():
+            svc.state.last_seen_bar[inst] = fresh[-1]["time"]
+            svc.paper_seen.pop(inst, None)
             if svc.state.execution == "paper":
-                self._handle_paper_events(inst, svc.paper.on_candle(inst, candle))
+                for bar in fresh:
+                    self._handle_paper_events(inst, svc.paper.on_candle(inst, bar))
         if new:
-            self.broadcast_market(new)
-            for inst in new:
-                await asyncio.to_thread(self.run_pipeline, inst, 0.0)
+            self.broadcast_market({inst: fresh[-1] for inst, fresh in new.items()})
+            for inst, fresh in new.items():
+                stale = time.time() - (fresh[-1]["time"] + BAR) > BAR  # market closed: map levels, open nothing
+                await asyncio.to_thread(self.run_pipeline, inst, 0.0, stale)
+            if svc.state.execution == "paper":
+                svc.save_paper()
             svc.state.cycles += 1
 
     async def _exchange_cycle(self, source: str) -> None:

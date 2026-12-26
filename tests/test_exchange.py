@@ -115,8 +115,8 @@ def _open_btc(svc, price):
 
 
 def test_switching_prices_closes_trades_at_the_old_price(desk):
-    old = desk.last_price("BTCUSD")
-    pos = _open_btc(desk, old)
+    old = desk.last_price("XAUUSD")
+    pos = desk.paper.open(signal_id="a", instrument="XAUUSD", direction="LONG", volume=0.1, price=old, sl=old * .99, tp1=old * 1.02, tp2=old * 1.03)
     desk.switch_source("binance")
     assert pos.exit_price == old and desk.paper.balance == pytest.approx(10000) and not desk.paper.positions
     assert desk.instruments() == CRYPTO and desk.mode_label() == "PAPER"

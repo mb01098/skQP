@@ -97,7 +97,7 @@ export const useStore = create<State>((set, get) => ({
   wsConnected: false,
   selectedAgent: null,
   instrument: "XAUUSD",
-  instruments: ["XAUUSD", "XAGUSD", "XPTUSD", "XPDUSD", "XCUUSD", "BTCUSD"],
+  instruments: ["XAUUSD", "XAGUSD", "XPTUSD", "XPDUSD", "XCUUSD"],
   exchanges: [],
   prices: {},
   confettiKey: 0,

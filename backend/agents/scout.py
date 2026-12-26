@@ -1,8 +1,8 @@
-"""Scout: market data (5M/15M/4H/Daily), spread and account snapshot from MT5, a crypto exchange or Demo."""
+"""Scout: market data (5M/15M/4H/Daily), spread and account snapshot from MT5 or Demo."""
 from __future__ import annotations
 
 from ..core.exchange import EXCHANGES, ExchangeError
-from ..core.indicators import fmt_price, resample, to_frame
+from ..core.indicators import SPECS, fmt_price, resample, to_frame
 from ..core.models import AgentResult, AgentStatus
 from .base import Agent, CycleContext
 
@@ -24,10 +24,14 @@ class ScoutAgent(Agent):
             except ExchangeError as exc:
                 ctx.halted = True
                 return AgentResult(agent=self.name, status=AgentStatus.ERROR, summary=f"{ctx.instrument}: {exc}")
-        elif source == "mt5" and svc.mt5.connected:
+        elif source == "mt5":
+            if not svc.mt5.connected:  # never fill in with synthetic prices
+                ctx.halted = True
+                return AgentResult(agent=self.name, status=AgentStatus.ERROR, summary=f"{ctx.instrument}: MetaTrader 5 is not connected.")
             candles = svc.mt5.rates(ctx.instrument, "M5", 2000)
             snap = svc.mt5.symbol_snapshot(ctx.instrument) or {}
-            ctx.spread_points = float(snap.get("spread_points", 0.0))
+            point = SPECS[ctx.instrument].point  # brokers may quote more decimals than the app
+            ctx.spread_points = float(snap.get("spread_points", 0.0)) * (snap.get("point") or point) / point
             ctx.tick_value, ctx.tick_size = snap.get("tick_value"), snap.get("tick_size")
         else:
             source = "demo"

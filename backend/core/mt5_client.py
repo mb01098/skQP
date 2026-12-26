@@ -117,7 +117,7 @@ class MT5Bridge:
 
     def __init__(self, db: Database, *, login: int, password: str, server: str, path: str, magic: int,
                  deviation: int = 20, mt5_module: Any = None, allow_live_env: bool = False,
-                 server_tz: str = "UTC",
+                 server_tz: str = "UTC", instruments: Optional[tuple[str, ...]] = None,
                  on_event: Optional[Callable[[str, dict], None]] = None) -> None:
         self.db = db
         self._login, self._password, self._server, self._path = login, password, server, path
@@ -133,7 +133,9 @@ class MT5Bridge:
         self.login_error = ""
         self.last_health: dict = {}
         self._offers: dict[tuple[str, str], bool] = {}
-        self.symbol_map: dict[str, str] = {**self.DEFAULT_MAP, **(db.kv_get("mt5_symbol_map", {}) or {})}
+        self.instruments = instruments or tuple(self.DEFAULT_MAP)
+        saved_map = db.kv_get("mt5_symbol_map", {}) or {}
+        self.symbol_map: dict[str, str] = {i: saved_map.get(i, i) for i in self.instruments}
         self.meta: dict[str, dict] = db.kv_get("mt5_position_meta", {}) or {}
         self._last_order_ts: dict[str, float] = {}
 
@@ -291,14 +293,14 @@ class MT5Bridge:
     def detect_symbols(self) -> dict[str, list[str]]:
         """Candidate broker symbol names for each instrument (e.g. XAUUSD, XAUUSDm, GOLD)."""
         if not self.connected:
-            return {i: [] for i in self.DEFAULT_MAP}
+            return {i: [] for i in self.instruments}
         with self._lock:
             symbols = [(s.name, getattr(s, "path", "") or "") for s in (self.mt5.symbols_get() or [])]
         key = lambda n: (len(n), n)  # noqa: E731 - shortest (canonical) names first
-        return {i: sorted((n for n, path in symbols if symbol_matches(i, n, path)), key=key)[:12] for i in self.DEFAULT_MAP}
+        return {i: sorted((n for n, path in symbols if symbol_matches(i, n, path)), key=key)[:12] for i in self.instruments}
 
     def set_symbol_map(self, mapping: dict[str, str]) -> None:
-        self.symbol_map.update({k: v for k, v in mapping.items() if k in self.DEFAULT_MAP and v})
+        self.symbol_map.update({k: v for k, v in mapping.items() if k in self.instruments and v})
         self.db.kv_set("mt5_symbol_map", self.symbol_map)
 
     def sym(self, instrument: str) -> str:

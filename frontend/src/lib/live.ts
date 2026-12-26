@@ -38,11 +38,10 @@ export async function loadAccounts(): Promise<void> {
   S().set({ accounts: d.accounts, traderLog: d.log });
 }
 
-/** Trade on another account. Coins need exchange prices, so leaving MetaTrader or synthetic prices picks Binance. */
+/** Trade on another account. The price source stays as it is. */
 export async function chooseAccount(id: string): Promise<void> {
   const s = S();
-  const real = s.exchanges.some((x) => x.id === s.dataSource);
-  const r = await post<{ ok: boolean; message?: string }>("/api/mode", { execution: id, ...(id === "paper" && !real ? { data_source: "binance" } : {}) });
+  const r = await post<{ ok: boolean; message?: string }>("/api/mode", { execution: id });
   const label = s.accounts.find((a) => a.id === id)?.label ?? id;
   s.pushToast(r.ok ? { level: "success", title: label, message: "The desk now trades on this account." } : { level: "warning", title: `${label} not selected`, message: r.message ?? "" });
   await Promise.all([loadState(), loadAccounts()]);

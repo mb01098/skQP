@@ -22,7 +22,8 @@ class GuardianAgent(Agent):
         plan = decision.trade_plan
         hour = datetime.fromtimestamp(setup.confirm_time, tz=timezone.utc).hour
         spec = SPECS[ctx.instrument]
-        if svc.state.data_source == "mt5" and svc.mt5.connected:
+        on_mt5 = svc.state.execution == "mt5"  # broker lots only for broker orders; the paper account uses the app's own lot sizes
+        if on_mt5 and svc.mt5.connected:
             snap = svc.mt5.symbol_snapshot(ctx.instrument)
             if snap:
                 spec = spec.__class__(**{**spec.__dict__, "volume_min": snap["volume_min"], "volume_step": snap["volume_step"],
@@ -36,7 +37,7 @@ class GuardianAgent(Agent):
             tp1=plan.take_profit_1, confidence=decision.confidence_score, session=setup.session,
             spread_points=ctx.spread_points, equity=ctx.equity, open_trades=svc.open_trade_count(setup.strategy),
             signal_id=setup.signal_id, level_key=f"{ctx.instrument}:{setup.level.name}", candle_hour_utc=hour,
-            analyst_bias=decision.bias, spec=spec, tick_value=ctx.tick_value, tick_size=ctx.tick_size,
+            analyst_bias=decision.bias, spec=spec, tick_value=ctx.tick_value if on_mt5 else None, tick_size=ctx.tick_size if on_mt5 else None,
             now=svc.clock(), fee_pct=EXCHANGE_FEE_PCT.get(ctx.source, 0.0), enabled=svc.symbol_enabled(ctx.instrument), trend=trend, cash=free_cash(svc.paper, ctx.equity) if trend else None,
         )
         ctx.checks = [c.__dict__ for c in checks]

@@ -106,7 +106,9 @@ async def candles(instrument: str = "XAUUSD", n: int = 400) -> dict:
     if instrument not in s.instruments():
         return {"ok": False, "message": f"{instrument} is not available from this market data.", "candles": [], "last_cycle": None}
     n = max(50, min(n, 2000))
-    if s.state.data_source == "mt5" and s.mt5.connected:
+    if s.state.data_source == "mt5":
+        if not s.mt5.connected:
+            return {"ok": False, "message": "MetaTrader 5 is not connected.", "candles": [], "last_cycle": None}
         data = await asyncio.to_thread(s.mt5.rates, instrument, "M5", n)
     elif s.state.data_source in EXCHANGES:
         try:
@@ -138,6 +140,8 @@ class ModeBody(BaseModel):
 @app.post("/api/mode")
 async def set_mode(body: ModeBody) -> dict:
     s = svc()
+    if body.data_source not in (None, "demo", "mt5", *s.exchanges):
+        return {"ok": False, "message": "This desk trades metals: choose MT5 or synthetic prices."}
     held = [p for p in s.paper.open_positions() if p.venue != "paper"]
     if held and (body.execution not in (None, s.state.execution) or body.data_source not in (None, s.state.data_source)):
         return {"ok": False, "message": f"Close your {len(held)} open broker trade(s) first."}
@@ -163,7 +167,7 @@ async def set_mode(body: ModeBody) -> dict:
         s.switch_source("demo")
     elif body.data_source == "mt5":
         if not s.mt5.connected:
-            return {"ok": False, "message": "MT5 is not connected: staying on Demo data."}
+            return {"ok": False, "message": "MT5 is not connected. Market data unchanged."}
         s.switch_source("mt5")
     elif body.data_source in EXCHANGES:
         if s.state.execution == "mt5":
@@ -196,7 +200,7 @@ def _setting_errors(rules: RiskRules, params: StrategyParams, new_rules: dict, n
         if float(p["xau_min_depth_pips"]) >= float(p["xau_max_depth_pips"]):
             errors.append("XAU minimum sweep depth must be below the maximum.")
         if float(p["btc_min_depth_pct"]) >= float(p["btc_max_depth_pct"]):
-            errors.append("Crypto minimum sweep depth must be below the maximum.")
+            errors.append("Other metals: minimum sweep depth must be below the maximum.")
         if not 5 <= int(p["trend_days"]) <= 100:
             errors.append("Trend breakout days must be between 5 and 100.")
         if not 1 <= float(p["trend_atr_mult"]) <= 10:
@@ -323,13 +327,15 @@ class BacktestBody(BaseModel):
     instrument: str = "XAUUSD"
     days: int = 45
     seed: int = 42
-    source: Literal["demo", "mt5", "binance", "coinbase", "kraken"] = "demo"
+    source: Literal["demo", "mt5", "binance", "coinbase", "kraken"] = "mt5"
     strategy: Optional[Literal["trend", "sweep"]] = None  # None: what the symbol trades with this price source
 
 
 @app.post("/api/backtest")
 async def backtest(body: BacktestBody) -> dict:
     s = svc()
+    if body.source in EXCHANGES and body.source not in s.exchanges:
+        return {"ok": False, "message": "This desk tests metals: choose MT5 or synthetic prices."}
     if body.instrument not in (s.exchanges[body.source].instruments if body.source in EXCHANGES else INSTRUMENTS):
         return {"ok": False, "message": f"{LABELS.get(body.source, 'This price source')} does not offer {body.instrument}."}
     strategy = (body.strategy or s.strategy_for(body.instrument, body.source)) if body.source in EXCHANGES else "sweep"

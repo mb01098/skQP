@@ -3,9 +3,8 @@ export const usd = (v: number, digits = 2) =>
 
 export const signed = (v: number, digits = 2) => `${v >= 0 ? "+" : "-"}${Math.abs(v).toFixed(digits)}`;
 
-/** Decimals to show: cheap coins need more (DOGE 0.05037, LINK 7.975, ETH 1592.29). */
-export const priceDigits = (v: number, instrument?: string) => {
-  if (instrument === "BTCUSD") return 1;
+/** Decimals to show: cheap metals need more (copper 5.123, gold 2650.10). */
+export const priceDigits = (v: number, _instrument?: string) => {
   const a = Math.abs(v);
   return a < 1 ? 5 : a < 100 ? 3 : 2;
 };

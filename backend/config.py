@@ -64,8 +64,8 @@ class Settings:
     alpaca_paper_key: str = field(default_factory=lambda: os.getenv("ALPACA_PAPER_KEY", ""), repr=False)
     alpaca_paper_secret: str = field(default_factory=lambda: os.getenv("ALPACA_PAPER_SECRET", ""), repr=False)
 
-    # Binance testnet and Alpaca trade coins only; the metals bot switches them off (CRYPTO_BROKERS=off)
-    crypto_brokers: bool = field(default_factory=lambda: _bool("CRYPTO_BROKERS", True))
+    # This bot trades metals on MT5 prices. Coin exchanges and coin brokers exist only when this is switched on.
+    crypto_brokers: bool = field(default_factory=lambda: _bool("CRYPTO_BROKERS", False))
 
     demo_cycle_seconds: float = field(default_factory=lambda: _float("DEMO_CYCLE_SECONDS", 3.0))
     starting_balance: float = field(default_factory=lambda: _float("PAPER_STARTING_BALANCE", 10000.0))
@@ -82,7 +82,7 @@ class Settings:
 
 settings = Settings()
 
-INSTRUMENTS: tuple[str, ...] = (*METALS, "BTCUSD")
+INSTRUMENTS: tuple[str, ...] = METALS
 # Largest coins by market cap (Dec 2026) without stablecoins, tokenised funds and exchange tokens that are not
 # traded widely. Monero is left out because Binance and Coinbase do not trade it; Chainlink takes its place.
 CRYPTO: tuple[str, ...] = ("BTCUSD", "ETHUSD", "BNBUSD", "XRPUSD", "SOLUSD", "TRXUSD", "HYPEUSD", "ZECUSD", "DOGEUSD", "LINKUSD")

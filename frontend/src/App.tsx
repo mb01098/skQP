@@ -1,4 +1,4 @@
-import { AnimatePresence, motion } from "framer-motion";
+import { motion } from "framer-motion";
 import { lazy, Suspense, useEffect, useRef } from "react";
 import { useStore } from "./store/useStore";
 import { connectLive, loadCandles } from "./lib/live";
@@ -34,7 +34,7 @@ function Banner() {
   const t = useT();
   const text = !wsConnected
     ? "Connecting to the QUANT PILOT backend…"
-    : banner ?? (dataSource === "demo" ? `DEMO MODE · synthetic XAUUSD/BTCUSD replay with planted sweeps · paper trading${analyst === "mock" ? " · Analyst: rule-based (add ANTHROPIC_API_KEY for Claude)" : " · Analyst: Claude"}` : null);
+    : banner ?? (dataSource === "demo" ? `DEMO MODE · synthetic metals replay with planted sweeps · paper trading${analyst === "mock" ? " · Analyst: rule-based (add ANTHROPIC_API_KEY for Claude)" : " · Analyst: Claude"}` : null);
   if (!text) return null;
   return (
     <div className={`flex h-7 items-center justify-center gap-2 border-b text-[11.5px] ${banner || !wsConnected ? "border-warn/30 bg-warn/10 text-amber-100" : "border-cyan-neon/15 bg-cyan-500/[0.06] text-cyan-100/90"}`}>
@@ -72,14 +72,13 @@ function Desk() {
       <Banner />
       <main className="grid min-h-0 flex-1 grid-cols-1 gap-3 overflow-y-auto p-3 pb-[112px] xl:grid-cols-[minmax(0,1fr)_400px] xl:overflow-hidden">
         <section className="relative min-h-[560px] xl:min-h-0">
-          <AnimatePresence mode="wait">
-            <motion.div key={view} className="h-full" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -10 }}
-              transition={{ type: "spring", stiffness: 260, damping: 28 }}>
-              <ErrorBoundary label={`the ${view} view`}>
-                <Suspense fallback={<div className="skeleton h-full rounded-2xl" />}><View id={view} /></Suspense>
-              </ErrorBoundary>
-            </motion.div>
-          </AnimatePresence>
+          {/* no exit animation: waiting for it left the page blank after Settings */}
+          <motion.div key={view} className="h-full" initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }}
+            transition={{ type: "spring", stiffness: 260, damping: 28 }}>
+            <ErrorBoundary label={`the ${view} view`}>
+              <Suspense fallback={<div className="skeleton h-full rounded-2xl" />}><View id={view} /></Suspense>
+            </ErrorBoundary>
+          </motion.div>
         </section>
         <aside ref={rail} className="min-h-0 overflow-y-auto pr-0.5">
           <div className="flex flex-col gap-3 pb-2">

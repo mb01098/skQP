@@ -23,31 +23,24 @@ const RULE_FIELDS: { k: keyof Rules; label: string; tip: string; step: number; b
   { k: "max_risk_per_trade_pct", label: "Max risk per trade %", tip: "Hard ceiling. If the minimum lot would risk more than this, the trade is vetoed.", step: 0.1 },
   { k: "daily_drawdown_kill_pct", label: "Daily drawdown kill %", tip: "When today's equity drop reaches this, every new signal is vetoed until tomorrow.", step: 0.5, basic: true },
   { k: "max_open_trades", label: "Max open trades", tip: "Maximum simultaneous positions.", step: 1, basic: true },
-  { k: "trend_max_open", label: "Max open trend trades", tip: "Most coins the daily trend may hold at once. More coins earned more in tests, with deeper drops.", step: 1, basic: true },
   { k: "min_rr", label: "Minimum RR (1:x)", tip: "Reward to TP1 divided by risk to SL must be at least this.", step: 0.1, basic: true },
   { k: "min_confidence", label: "Minimum confidence", tip: "Analyst confidence (1-10) required to trade.", step: 1, basic: true },
   { k: "spread_limit_xau_points", label: "XAUUSD spread limit (pts)", tip: "Veto when gold's spread exceeds this many points (1 pt = $0.01).", step: 1 },
-  { k: "spread_limit_btc_points", label: "BTCUSD spread limit (pts)", tip: "Veto when BTC's spread exceeds this many points.", step: 100 },
-  { k: "spread_limit_crypto_pct", label: "Other coins spread limit (%)", tip: "Veto when a coin's spread exceeds this share of its price (every coin except BTC).", step: 0.01 },
+  { k: "spread_limit_crypto_pct", label: "Other metals spread limit (%)", tip: "Veto when the spread exceeds this share of the price (every metal except gold).", step: 0.01 },
   { k: "max_cost_r", label: "Max trading cost (share of risk)", tip: "Veto when fees plus spread would use more than this share of the money risked. 0.25 = a quarter. 0 turns it off.", step: 0.05, basic: true },
   { k: "cooldown_minutes", label: "Cooldown (minutes)", tip: "After a trade on a level, ignore that same level for this long (duplicate-signal protection).", step: 5 },
-];
-
-const TREND_FIELDS: { k: keyof Params; label: string; tip: string; min: number; max: number; step: number }[] = [
-  { k: "trend_days", label: "Breakout days", tip: "Buy when a daily candle closes above the highest price of this many days.", min: 5, max: 100, step: 5 },
-  { k: "trend_atr_mult", label: "Trailing stop distance (× average daily range)", tip: "How far below the price the stop follows. Closer stops sell earlier.", min: 1, max: 10, step: 0.5 },
 ];
 
 const PARAM_FIELDS: { k: keyof Params; label: string; tip: string; min: number; max: number; step: number; basic?: boolean }[] = [
   { k: "xau_min_depth_pips", label: "XAU min sweep depth (pips)", tip: "How far beyond the level the wick must reach to count as a stop hunt.", min: 2, max: 30, step: 1, basic: true },
   { k: "xau_max_depth_pips", label: "XAU max sweep depth (pips)", tip: "Deeper than this is treated as a genuine breakout, not a sweep.", min: 5, max: 60, step: 1, basic: true },
-  { k: "btc_min_depth_pct", label: "Crypto min sweep depth (%)", tip: "Minimum wick extension beyond the level, for every coin.", min: 0.05, max: 1, step: 0.01 },
-  { k: "btc_max_depth_pct", label: "Crypto max sweep depth (%)", tip: "Maximum wick extension beyond the level, for every coin.", min: 0.1, max: 2, step: 0.01 },
+  { k: "btc_min_depth_pct", label: "Other metals min sweep depth (%)", tip: "Minimum wick extension beyond the level, for every metal except gold.", min: 0.05, max: 1, step: 0.01 },
+  { k: "btc_max_depth_pct", label: "Other metals max sweep depth (%)", tip: "Maximum wick extension beyond the level, for every metal except gold.", min: 0.1, max: 2, step: 0.01 },
   { k: "displacement_mult", label: "Displacement × avg body", tip: "The confirmation candle's body must be at least this many times the 20-candle average.", min: 1, max: 4, step: 0.1, basic: true },
   { k: "confirm_candles", label: "Close back inside within (candles)", tip: "The displacement close must happen within this many candles of the sweep.", min: 1, max: 6, step: 1 },
   { k: "xau_sl_buffer_pips", label: "XAU SL buffer (pips)", tip: "Extra distance beyond the wick extreme for the stop.", min: 0, max: 20, step: 1 },
   { k: "xau_ref_range", label: "XAU normal candle range ($)", tip: "XAU sweep depths and SL buffer widen when the average 5M candle is larger than this. 0 turns scaling off.", min: 0, max: 10, step: 0.05 },
-  { k: "btc_sl_buffer_pct", label: "Crypto SL buffer (%)", tip: "Extra distance beyond the wick extreme for the stop.", min: 0, max: 0.5, step: 0.01 },
+  { k: "btc_sl_buffer_pct", label: "Other metals SL buffer (%)", tip: "Extra distance beyond the wick extreme for the stop.", min: 0, max: 0.5, step: 0.01 },
   { k: "tp1_rr", label: "TP1 RR", tip: "TP1 distance as a multiple of risk. Must be at or above the Guardian's minimum RR.", min: 1, max: 5, step: 0.1, basic: true },
   { k: "tp2_min_rr", label: "TP2 minimum RR", tip: "TP2 targets the next liquidity pool at least this many R away.", min: 2, max: 8, step: 0.1 },
 ];
@@ -95,7 +88,7 @@ function ModeSwitch() {
 function Mt5Config() {
   const t = useT();
   const { mt5, confirmPhrase, mt5ModeEnv } = useStore();
-  const SYMS = ["XAUUSD", "XAGUSD", "XPTUSD", "XPDUSD", "XCUUSD", "BTCUSD"] as const;
+  const SYMS = ["XAUUSD", "XAGUSD", "XPTUSD", "XPDUSD", "XCUUSD"] as const;
   const [cands, setCands] = useState<Record<string, string[]>>({});
   const [map, setMap] = useState<Record<string, string>>(mt5?.symbol_map ?? Object.fromEntries(SYMS.map((s) => [s, s])));
   const [phrase, setPhrase] = useState("");
@@ -207,7 +200,7 @@ function Guardrails() {
         ))}
         <label className="flex items-center gap-2 text-[12px] text-slate-300">
           <input type="checkbox" checked={r.session_filter} onChange={(e) => setR({ ...r, session_filter: e.target.checked })} className="accent-emerald-500" />
-          {t("Gold session filter (London/NY)") }<Tip text={t("Gold respects sessions: setups outside London and New York are vetoed. BTC trades 24/7 with session tags as context only.")} />
+          {t("Session filter (London/NY)") }<Tip text={t("Metal setups outside the London and New York sessions are vetoed.")} />
         </label>
         <label className="flex items-center gap-2 text-[12px] text-slate-300">
           <input type="checkbox" checked={r.news_filter} onChange={(e) => setR({ ...r, news_filter: e.target.checked })} className="accent-emerald-500" />
@@ -221,19 +214,7 @@ function Guardrails() {
           </label>
         )}
       </div>
-      <div className="label mt-5">{t("Daily trend strategy (coins)")}</div>
-      <div className="mt-2 grid grid-cols-1 gap-x-6 gap-y-3 md:grid-cols-2">
-        {TREND_FIELDS.map((f) => (
-          <label key={f.k} className="text-[11.5px] text-slate-400">
-            <span className="flex items-center justify-between">
-              <span className="flex items-center">{t(f.label)}<Tip text={t(f.tip)} /></span>
-              <span className="num text-cyan-200">{p[f.k]}</span>
-            </span>
-            <input type="range" min={f.min} max={f.max} step={f.step} value={p[f.k]} onChange={(e) => setP({ ...p, [f.k]: Number(e.target.value) })} className="mt-1 w-full accent-cyan-400" />
-          </label>
-        ))}
-      </div>
-      <div className="label mt-5">{t("5-minute sweep strategy (gold, MT5)")}</div>
+      <div className="label mt-5">{t("5-minute sweep strategy (metals)")}</div>
       <div className="mt-2 grid grid-cols-1 gap-x-6 gap-y-3 md:grid-cols-2">
         {PARAM_FIELDS.filter((f) => !beginner || f.basic).map((f) => (
           <label key={f.k} className="text-[11.5px] text-slate-400">

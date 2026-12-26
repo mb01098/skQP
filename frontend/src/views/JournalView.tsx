@@ -33,7 +33,7 @@ export function JournalView() {
       .then((d) => { setRows(d.decisions); setTrades(d.trades); setReviews(d.reviews); })
       .catch(() => undefined)
       .finally(() => setLoading(false));
-  }, [filter, cycles.XAUUSD?.cycle_id, cycles.BTCUSD?.cycle_id]);
+  }, [filter, cycles.XAUUSD?.cycle_id, cycles.XAGUSD?.cycle_id]);
 
   const genReview = async () => {
     setReviewing(true);

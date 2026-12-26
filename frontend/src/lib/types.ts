@@ -1,6 +1,6 @@
 export type AgentName = "Scout" | "Cartographer" | "Hunter" | "Analyst" | "Guardian" | "Executioner" | "Chronicler";
 export type AgentStatus = "ok" | "skip" | "veto" | "error";
-export type Instrument = string; // e.g. XAUUSD, BTCUSD; the backend lists what the current market data offers
+export type Instrument = string; // e.g. XAUUSD, XAGUSD; the backend lists what the current market data offers
 export interface Exchange { id: string; label: string; instruments: Instrument[]; fee_pct: number }
 export type ViewId = "constellation" | "chart" | "signals" | "backtest" | "journal" | "settings" | "strategy" | "broker";
 export type StrategyId = "trend" | "sweep";
@@ -158,7 +158,7 @@ export interface BacktestResult {
 }
 
 export const AGENTS: { name: AgentName; role: string; color: string; blurb: string }[] = [
-  { name: "Scout", role: "Data", color: "#facc15", blurb: "Pulls 5M/15M/4H/Daily candles, spread and account state from MT5, a crypto exchange or the demo feed." },
+  { name: "Scout", role: "Data", color: "#facc15", blurb: "Pulls 5M/15M/4H/Daily candles, spread and account state from MT5 or the demo feed." },
   { name: "Cartographer", role: "Liquidity Mapper", color: "#38bdf8", blurb: "Maps PDH/PDL, Asian range, 4H swings and equal highs/lows where stops rest." },
   { name: "Hunter", role: "Sweep Detector", color: "#a78bfa", blurb: "Detects a wick through a level plus a displacement close back inside the range." },
   { name: "Analyst", role: "Claude", color: "#d97706", blurb: "Claude reviews the candidate and returns strict JSON. It can only refine or reject." },

@@ -48,10 +48,10 @@ class ExecutionerAgent(Agent):
         if broker:
             return self._broker(ctx, broker)
         price, fee_pct = plan.entry_price, 0.0
-        if ctx.source in EXCHANGES:  # real prices: pay the live spread and the exchange fee
+        if ctx.source != "demo":  # real prices: pay the live spread and the exchange fee
             cost = ctx.spread_points * SPECS[ctx.instrument].point
             price = round(price + (cost if setup.direction == "LONG" else -cost), SPECS[ctx.instrument].digits)
-            fee_pct = EXCHANGE_FEE_PCT[ctx.source]
+            fee_pct = EXCHANGE_FEE_PCT.get(ctx.source, 0.0)
         pos = svc.paper.open(signal_id=setup.signal_id, instrument=ctx.instrument, direction=setup.direction,
                              volume=ctx.volume, price=price, sl=plan.stop_loss, tp1=plan.take_profit_1,
                              tp2=plan.take_profit_2, ts=setup.confirm_time, fee_pct=fee_pct, strategy=setup.strategy)
